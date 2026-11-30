@@ -14,6 +14,10 @@ TRACKED = [
     "core/facts.py",
     "core/guardian.py",
     "tools/devmanager.py",
+    "tools/brumais.py",
+    "tools/sync.py",
+    "core/ai_analyzer.py",
+    "tools/ai_analyzer.py",
 ]
 
 def project_status():
