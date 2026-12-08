@@ -42,8 +42,41 @@ class GitHubApiTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["params"]["per_page"], 20)
 
     def test_auth_header_is_optional(self):
-        with patch.object(github_api, "GITHUB_TOKEN", ""):
+        with patch.object(github_api, "GITHUB_TOKEN", ""), \
+             patch.dict("os.environ", {"GITHUB_TOKEN": ""}):
             self.assertNotIn("Authorization", github_api._headers())
+
+
+    def test_analysis_paths_include_python_tests(self):
+        available = {
+            "bot.py",
+            "core/config.py",
+            "tests/test_github_api.py",
+            "tests/test_memory.py",
+            "tests/fixtures/sample.txt",
+            "tests/.env",
+        }
+        selected = github_api._select_analysis_paths(available)
+
+        self.assertIn("tests/test_github_api.py", selected)
+        self.assertIn("tests/test_memory.py", selected)
+        self.assertIn("core/config.py", selected)
+        self.assertNotIn("tests/fixtures/sample.txt", selected)
+        self.assertNotIn("tests/.env", selected)
+
+    def test_sensitive_content_is_redacted(self):
+        sample = (
+            'GITHUB_TOKEN = "github_pat_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"\n'
+            'Authorization: Bearer ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890\n'
+            'print("normal source code")'
+        )
+
+        result = github_api._redact_sensitive_content(sample)
+
+        self.assertNotIn("github_pat_", result)
+        self.assertNotIn("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890", result)
+        self.assertIn("[REDACTED]", result)
+        self.assertIn("normal source code", result)
 
 
 if __name__ == "__main__":

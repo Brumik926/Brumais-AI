@@ -4,6 +4,7 @@ import requests
 
 from core.config import GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_BRANCH
 
+import re
 API_ROOT = "https://api.github.com"
 TIMEOUT = 20
 DEFAULT_REPOSITORY = GITHUB_REPOSITORY
@@ -129,6 +130,68 @@ def get_recent_commits(repository=None, branch=None, limit=7):
     ]
 
 
+
+def _select_analysis_paths(available):
+    base_files = {
+        "bot.py",
+        "core/config.py",
+        "core/github_api.py",
+        "core/memory.py",
+        "core/facts.py",
+    }
+    selected = base_files.intersection(available)
+
+    selected.update(
+        path for path in available
+        if path.startswith("tests/")
+        and path.endswith(".py")
+        and not any(part.startswith(".") for part in path.split("/"))
+    )
+    return sorted(selected)
+
+
+def _redact_sensitive_content(content):
+    assignment_pattern = (
+        r'(?im)^(?P<prefix>\s*(?:export\s+)?'
+        r'[A-Za-z_][A-Za-z0-9_]*'
+        r'(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|'
+        r'CREDENTIAL|AUTHORIZATION)[A-Za-z0-9_]*\s*[:=]\s*)'
+        r'(?P<quote>["\'])(?P<value>.*?)(?P=quote)'
+        r'(?P<suffix>\s*(?:#.*)?)$'
+    )
+
+    content = re.sub(
+        assignment_pattern,
+        lambda match: (
+            match.group("prefix")
+            + match.group("quote")
+            + "[REDACTED]"
+            + match.group("quote")
+            + match.group("suffix")
+        ),
+        content,
+    )
+
+    secret_patterns = [
+        r'\bgithub_pat_[A-Za-z0-9_]{20,}\b',
+        r'\bgh[pousr]_[A-Za-z0-9]{20,}\b',
+        r'\bAIza[0-9A-Za-z_-]{20,}\b',
+        r'\b\d{6,}:[A-Za-z0-9_-]{20,}\b',
+        r'\bsk-[A-Za-z0-9_-]{20,}\b',
+    ]
+
+    for pattern in secret_patterns:
+        content = re.sub(pattern, "[REDACTED]", content)
+
+    content = re.sub(
+        r'(?i)(Bearer\s+)[A-Za-z0-9._~+/-]{20,}',
+        r'\1[REDACTED]',
+        content,
+    )
+
+    return content
+
+
 def get_analysis_context(repository=None, branch=None):
     base = _repo_path(repository)
     branch_name = _branch(branch)
@@ -141,35 +204,39 @@ def get_analysis_context(repository=None, branch=None):
     )
     if not tree_sha:
         raise GitHubAPIError("Nepodarilo sa získať SHA stromu repozitára.")
+
     tree = _request(
         f"{base}/git/trees/{tree_sha}", params={"recursive": "1"}
     )
     if tree.get("truncated"):
         raise GitHubAPIError("GitHub skrátil strom; analýza by nebola úplná.")
 
-    wanted = {
-        "bot.py",
-        "core/config.py",
-        "core/github_api.py",
-        "core/memory.py",
-        "core/facts.py",
-    }
     available = {
         item.get("path") for item in tree.get("tree", [])
         if item.get("type") == "blob"
     }
-    sections = [f"REPOZITÁR: {repository or DEFAULT_REPOSITORY}\nVETVA: {branch_name}"]
-    for path in sorted(wanted):
-        if path not in available:
-            continue
+    selected = _select_analysis_paths(available)
+
+    sections = [
+        f"REPOZITÁR: {repository or DEFAULT_REPOSITORY}\n"
+        f"VETVA: {branch_name}"
+    ]
+
+    for path in selected:
         file_data = _request(
             f"{base}/contents/{path}", params={"ref": branch_name}
         )
         content = file_data.get("content", "")
+
         if file_data.get("encoding") == "base64":
             try:
-                content = base64.b64decode(content).decode("utf-8", errors="replace")
+                content = base64.b64decode(content).decode(
+                    "utf-8", errors="replace"
+                )
             except (ValueError, TypeError):
                 content = "[Obsah súboru sa nepodarilo dekódovať.]"
+
+        content = _redact_sensitive_content(content)
         sections.append(f"\n--- {path} ---\n{content[:6500]}")
+
     return "\n".join(sections)[:20000]
