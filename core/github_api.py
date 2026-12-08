@@ -132,8 +132,17 @@ def get_recent_commits(repository=None, branch=None, limit=7):
 def get_analysis_context(repository=None, branch=None):
     base = _repo_path(repository)
     branch_name = _branch(branch)
+    branch_data = _request(f"{base}/branches/{branch_name}")
+    tree_sha = (
+        branch_data.get("commit", {})
+        .get("commit", {})
+        .get("tree", {})
+        .get("sha")
+    )
+    if not tree_sha:
+        raise GitHubAPIError("Nepodarilo sa získať SHA stromu repozitára.")
     tree = _request(
-        f"{base}/git/trees/{branch_name}", params={"recursive": "1"}
+        f"{base}/git/trees/{tree_sha}", params={"recursive": "1"}
     )
     if tree.get("truncated"):
         raise GitHubAPIError("GitHub skrátil strom; analýza by nebola úplná.")
@@ -145,14 +154,13 @@ def get_analysis_context(repository=None, branch=None):
         "core/memory.py",
         "core/facts.py",
     }
-    entries = {
-        item["path"]: item for item in tree.get("tree", [])
-        if item.get("type") == "blob" and item.get("path") in wanted
+    available = {
+        item.get("path") for item in tree.get("tree", [])
+        if item.get("type") == "blob"
     }
     sections = [f"REPOZITÁR: {repository or DEFAULT_REPOSITORY}\nVETVA: {branch_name}"]
     for path in sorted(wanted):
-        entry = entries.get(path)
-        if not entry:
+        if path not in available:
             continue
         file_data = _request(
             f"{base}/contents/{path}", params={"ref": branch_name}
