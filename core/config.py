@@ -8,6 +8,10 @@ load_dotenv(ROOT / "config" / ".env")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 OWNER_ID = os.getenv("OWNER_ID", "")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+GITHUB_REPOSITORY = os.getenv("GITHUB_REPOSITORY", "Brumik926/Brumais-AI")
+GITHUB_BRANCH = os.getenv("GITHUB_BRANCH", "main")
+
 
 def validate():
     missing = []
