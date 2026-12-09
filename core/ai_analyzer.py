@@ -22,6 +22,53 @@ SOURCE_FILES = [
     "tools/sync.py",
 ]
 
+def redact_sensitive_content(content):
+    'Odstráni známe tajné údaje pred odoslaním obsahu Gemini.'
+
+    secret_names = (
+        "GEMINI_API_KEY|GOOGLE_API_KEY|TELEGRAM_BOT_TOKEN|"
+        "BOT_TOKEN|GITHUB_TOKEN|GITHUB_PAT|API_KEY|API_SECRET|"
+        "CLIENT_SECRET|ACCESS_TOKEN|REFRESH_TOKEN|PASSWORD|SECRET|"
+        "PRIVATE_KEY|WEBHOOK_SECRET|DATABASE_URL"
+    )
+
+    assignment_pattern = re.compile(
+        r'(?i)(?<![A-Z0-9_])(["\']?(?:' + secret_names +
+        r')["\']?\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^,\s}\]]+)'
+    )
+
+    content = assignment_pattern.sub(
+        lambda match: match.group(1) + '"[REDACTED]"',
+        content,
+    )
+
+    content = re.sub(
+        r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----",
+        "[REDACTED PRIVATE KEY]",
+        content,
+        flags=re.DOTALL,
+    )
+
+    content = re.sub(
+        r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b",
+        "[REDACTED GITHUB TOKEN]",
+        content,
+    )
+
+    content = re.sub(
+        r"\b[0-9]{6,}:[A-Za-z0-9_-]{20,}\b",
+        "[REDACTED TELEGRAM TOKEN]",
+        content,
+    )
+
+    content = re.sub(
+        r"(?i)(authorization\s*:\s*bearer\s+)\S+",
+        r"\1[REDACTED]",
+        content,
+    )
+
+    return content
+
 def latest_report():
     files = list(REPORTS.glob("diagnostika_*.txt"))
     if not files:
@@ -70,11 +117,13 @@ def analyze_project(report_path=None):
     if not report_path.is_file():
         raise FileNotFoundError("Diagnostický report neexistuje.")
 
-    diagnostic = report_path.read_text(
-        encoding="utf-8", errors="replace"
-    )[:12000]
+    diagnostic = redact_sensitive_content(
+        report_path.read_text(
+            encoding="utf-8", errors="replace"
+        )[:12000]
+    )
 
-    source = read_source_files()
+    source = redact_sensitive_content(read_source_files())
 
     prompt = f"""
 Si Brumais AI Development Analyzer.
