@@ -1,8 +1,15 @@
-import os
 import asyncio
-import requests
-from core.memory import load_history, save_exchange, clear_history
+
+from core.config import (
+    GEMINI_API_KEY,
+    GITHUB_BRANCH,
+    GITHUB_REPOSITORY,
+    OWNER_ID,
+    TELEGRAM_BOT_TOKEN,
+    validate as validate_config,
+)
 from core.facts import remember, get_facts, forget
+from core.gemini import GeminiError, call_gemini
 from core.github_api import (
     GitHubAPIError,
     get_repository_status,
@@ -10,8 +17,7 @@ from core.github_api import (
     get_recent_commits,
     get_analysis_context,
 )
-from core.config import GITHUB_REPOSITORY, GITHUB_BRANCH
-from dotenv import load_dotenv
+from core.memory import load_history, save_exchange, clear_history
 from telegram import Update
 from telegram.ext import (
     Application,
@@ -21,62 +27,44 @@ from telegram.ext import (
     filters,
 )
 
-load_dotenv("config/.env")
-
-TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-GEMINI_KEY = os.getenv("GEMINI_API_KEY")
-OWNER_ID = os.getenv("OWNER_ID")
-
-MODEL = "gemini-3.5-flash-lite"
-API_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+TOKEN = TELEGRAM_BOT_TOKEN
 
 
-def ask_gemini(user_id, message):
-    conversation = load_history(user_id, 10)
+def build_chat_prompt(user_id, message):
+    """Zostaví prompt pre priamu odpoveď bez nástrojov.
+
+    Obsahuje fakty z /remember, nedávnu históriu a aktuálnu správu.
+    Používa sa ako fallback, keď agent loop zlyhá alebo nie je potrebný.
+    """
     prompt = (
         "Si Brumais AI, osobný inteligentný asistent. "
         "Komunikuj prirodzene po slovensky. "
         "Buď užitočný, presný a priateľský. "
         "Nedávaj najavo, že máš prístup k telefónu, "
-        "ak taký prístup v skutočnosti nemáš.\n\n"
+        "ak taký prístup v skutočnosti nemáš.\n"
     )
-    for role, content in conversation:
-        prompt += f"{role}: {content}\n"
-    prompt += f"Používateľ: {message}"
+    facts = get_facts(user_id)
+    if facts:
+        prompt += "\nFakty o používateľovi, ktoré si si zapamätal:\n"
+        for _fact_id, fact in facts:
+            prompt += f"- {fact}\n"
+    history = load_history(user_id, 10)
+    if history:
+        prompt += "\nNedávna konverzácia:\n"
+        for role, content in history:
+            prompt += f"{role}: {content}\n"
+    prompt += f"\nPoužívateľ: {message}"
+    return prompt
 
-    response = requests.post(
-        API_URL,
-        headers={
-            "x-goog-api-key": GEMINI_KEY,
-            "Content-Type": "application/json",
-        },
-        json={"model": MODEL, "input": prompt},
-        timeout=120,
-    )
-    response.raise_for_status()
-    data = response.json()
 
-    answer = ""
-    for step in data.get("steps", []):
-        if step.get("type") == "model_output":
-            for item in step.get("content", []):
-                if item.get("type") == "text":
-                    answer += item.get("text", "")
-    if not answer:
-        raise RuntimeError("Gemini nevrátil textovú odpoveď.")
+def ask_gemini(user_id, message):
+    """Priama odpoveď Gemini bez nástrojov (fallback pre agenta).
+
+    Fakty z /remember aj história sa dostanú do promptu.
+    Výmena sa uloží do pamäte.
+    """
+    answer = call_gemini(build_chat_prompt(user_id, message))
     save_exchange(user_id, message, answer)
-    return answer
-
-
-def extract_gemini_text(data):
-    answer = ""
-    for step in data.get("steps", []):
-        if step.get("type") == "model_output":
-            for item in step.get("content", []):
-                if item.get("type") == "text":
-                    answer += item.get("text", "")
-    if not answer:
-        raise RuntimeError("Gemini nevrátil textovú odpoveď.")
     return answer
 
 
@@ -194,7 +182,7 @@ async def github_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 for item in commits
             )
         elif action == "analyze":
-            if not GEMINI_KEY:
+            if not GEMINI_API_KEY:
                 await update.message.reply_text("Chýba GEMINI_API_KEY v config/.env.")
                 return
             snapshot = await asyncio.to_thread(
@@ -209,18 +197,9 @@ async def github_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "Nemeň súbory, nespúšťaj príkazy a nevypisuj tajné údaje.\n\n"
                 + snapshot
             )
-            response = await asyncio.to_thread(
-                requests.post,
-                API_URL,
-                headers={
-                    "x-goog-api-key": GEMINI_KEY,
-                    "Content-Type": "application/json",
-                },
-                json={"model": MODEL, "input": prompt[:24000]},
-                timeout=120,
+            text = "🧠 Gemini analýza:\n\n" + await asyncio.to_thread(
+                call_gemini, prompt[:24000]
             )
-            response.raise_for_status()
-            text = "🧠 Gemini analýza:\n\n" + extract_gemini_text(response.json())
         else:
             await update.message.reply_text(
                 "Neznámy príkaz. Použi /github help."
@@ -231,7 +210,7 @@ async def github_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(text[start_at:start_at + 3900])
     except GitHubAPIError as error:
         await update.message.reply_text(f"GitHub API chyba: {error}")
-    except requests.RequestException:
+    except GeminiError:
         await update.message.reply_text("Nepodarilo sa spojiť s Gemini API.")
     except Exception as error:
         print("GitHub príkaz zlyhal:", repr(error))
@@ -250,9 +229,8 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
         answer = await asyncio.to_thread(ask_gemini, user_id, message)
         for i in range(0, len(answer), 4000):
             await update.message.reply_text(answer[i:i + 4000])
-    except requests.exceptions.HTTPError as error:
-        body = error.response.text[:1000] if error.response is not None else str(error)
-        print("Gemini HTTP chyba:", body)
+    except GeminiError as error:
+        print("Gemini chyba:", error)
         await update.message.reply_text(
             "Gemini API vrátilo chybu. Skontrolujeme nastavenie kľúča alebo modelu."
         )
@@ -264,8 +242,11 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def main():
-    if not TOKEN or not GEMINI_KEY or not OWNER_ID:
-        raise RuntimeError("Chýbajú údaje v config/.env")
+    missing = validate_config()
+    if missing:
+        raise RuntimeError(
+            "Chýbajú údaje v config/.env: " + ", ".join(missing)
+        )
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("reset", reset))

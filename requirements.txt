@@ -1,0 +1,6 @@
+# Brumais AI — závislosti
+# Inštalácia na Termuxe: pip install -r requirements.txt
+# Verzie nie sú pripnuté zámerne: repozitár doteraz žiadne neuvádzal.
+python-telegram-bot
+requests
+python-dotenv

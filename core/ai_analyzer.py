@@ -1,15 +1,12 @@
 import re
-import requests
 from pathlib import Path
 from datetime import datetime
 from core.config import GEMINI_API_KEY
+from core.gemini import call_gemini, extract_gemini_text
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ROOT / "reports"
 OUTPUT = REPORTS / "ai_analysis"
-
-MODEL = "gemini-3.5-flash-lite"
-API_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 
 SOURCE_FILES = [
     "bot.py",
@@ -17,6 +14,8 @@ SOURCE_FILES = [
     "core/memory.py",
     "core/facts.py",
     "core/guardian.py",
+    "core/gemini.py",
+    "core/github_api.py",
     "tools/devmanager.py",
     "tools/brumais.py",
     "tools/sync.py",
@@ -91,18 +90,8 @@ def read_source_files():
     return "\n".join(sections)[:24000]
 
 def extract_answer(data):
-    answer = ""
-
-    for step in data.get("steps", []):
-        if step.get("type") == "model_output":
-            for item in step.get("content", []):
-                if item.get("type") == "text":
-                    answer += item.get("text", "")
-
-    if not answer:
-        raise RuntimeError("Gemini nevrátil textovú odpoveď.")
-
-    return answer
+    """Spätná kompatibilita: text odpovede z JSON odpovede Gemini."""
+    return extract_gemini_text(data)
 
 def analyze_project(report_path=None):
     if not GEMINI_API_KEY:
@@ -164,21 +153,7 @@ VÝSTUP:
 6. Bezpečnostné odporúčania.
 """
 
-    response = requests.post(
-        API_URL,
-        headers={
-            "x-goog-api-key": GEMINI_API_KEY,
-            "Content-Type": "application/json",
-        },
-        json={
-            "model": MODEL,
-            "input": prompt,
-        },
-        timeout=120,
-    )
-
-    response.raise_for_status()
-    answer = extract_answer(response.json())
+    answer = call_gemini(prompt)
 
     OUTPUT.mkdir(parents=True, exist_ok=True)
 

@@ -13,11 +13,18 @@ TRACKED = [
     "core/memory.py",
     "core/facts.py",
     "core/guardian.py",
+    "core/gemini.py",
+    "core/github_api.py",
+    "core/config.py",
+    "core/tools.py",
+    "core/agent.py",
     "tools/devmanager.py",
     "tools/brumais.py",
     "tools/sync.py",
     "core/ai_analyzer.py",
     "tools/ai_analyzer.py",
+    "requirements.txt",
+    "README.md",
 ]
 
 
