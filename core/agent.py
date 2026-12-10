@@ -26,7 +26,7 @@ import re
 
 from core.facts import get_facts
 from core.gemini import GeminiError, call_gemini
-from core.memory import load_history, save_exchange
+from core.memory import load_history, save_exchange, search_history
 from core.tools import list_tools, run_tool
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ def _tools_description():
     return "\n".join(lines)
 
 
-def build_agent_prompt(user_id, message, observations=None):
+def build_agent_prompt(user_id, message, observations=None, relevant=None):
     """Zostaví prompt agenta: fakty, história, nástroje, pozorovania."""
     prompt = (
         "Si Brumais AI, osobný inteligentný asistent. "
@@ -105,6 +105,10 @@ def build_agent_prompt(user_id, message, observations=None):
     if history:
         prompt += "\nNedávna konverzácia:\n"
         for role, content in history:
+            prompt += f"{role}: {content}\n"
+    if relevant:
+        prompt += "\nRelevantné staršie správy (mimo nedávnej konverzácie):\n"
+        for role, content in relevant:
             prompt += f"{role}: {content}\n"
     if observations:
         prompt += "\nPozorovania z nástrojov:\n"
@@ -146,9 +150,21 @@ def run_agent(user_id, message, max_steps=MAX_STEPS):
     observations = []
     answer = None
 
+    # Relevantné staršie správy: hľadajú sa raz na začiatku behu,
+    # nie pri každom kroku. Chyba vo vyhľadávaní agenta nezastaví.
+    relevant = []
+    try:
+        recent = load_history(user_id, 10)
+        found = search_history(user_id, message, limit=5)
+        relevant = [row for row in found if row not in recent][:5]
+    except Exception:
+        logger.warning("Vyhľadávanie v histórii zlyhalo.", exc_info=True)
+
     try:
         for _step in range(max_steps + 1):
-            response = call_gemini(build_agent_prompt(user_id, message, observations))
+            response = call_gemini(
+                build_agent_prompt(user_id, message, observations, relevant)
+            )
             tool_call = parse_tool_call(response)
             if tool_call is None:
                 answer = response.strip()
@@ -165,7 +181,7 @@ def run_agent(user_id, message, max_steps=MAX_STEPS):
             # Kroky sa minuli bez finálnej odpovede.
             logger.warning("Agent vyčerpal max_steps=%s, dávam finálnu odpoveď.", max_steps)
             answer = call_gemini(
-                build_agent_prompt(user_id, message, observations)
+                build_agent_prompt(user_id, message, observations, relevant)
                 + "\n\nUž nevolaj žiadny nástroj. Na základe pozorovaní "
                 "daj finálnu odpoveď po slovensky."
             ).strip()
