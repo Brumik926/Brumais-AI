@@ -197,10 +197,18 @@ Klient je v `core/calendar.py` — čisté `requests`, bez
    ```sh
    python3 tools/calendar_auth.py
    ```
-   Otvor vypísanú adresu v prehliadači, prihlás sa Google účtom,
-   povoľ prístup ku kalendáru a skopírovaný kód vlož do terminálu.
-   Token sa uloží do `config/calendar_token.json` (aj s refresh
-   tokenom, takže sa pri expirácii obnoví sám).
+   Skript spustí lokálny server na `http://127.0.0.1:8765/`
+   (alebo inom voľnom porte) a vypíše adresu. Otvor ju
+   v prehliadači, prihlás sa účtom brumik926@gmail.com
+   (musí byť pridaný ako test user v OAuth consent screen →
+   Audience), povoľ prístup ku kalendáru a prehliadač sa
+   vráti na stránku „Hotovo“ — kód si skript chytí sám,
+   nič nekopíruješ. Token sa uloží do
+   `config/calendar_token.json` (aj s refresh tokenom,
+   takže sa pri expirácii obnoví sám).
+   Ak prehliadač na telefóne redirect nedoručí, skript
+   ponúkne manuálny režim: vlož celú adresu, na ktorú ťa
+   prehliadač presmeroval (`http://127.0.0.1:PORT/?code=...`).
 7. Overenie: `python bot.py` a v Telegrame `/kalendar`.
 
 ### Bezpečnosť
