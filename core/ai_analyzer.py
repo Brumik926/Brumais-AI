@@ -16,6 +16,8 @@ SOURCE_FILES = [
     "core/guardian.py",
     "core/gemini.py",
     "core/github_api.py",
+    "core/tools.py",
+    "core/agent.py",
     "tools/devmanager.py",
     "tools/brumais.py",
     "tools/sync.py",

@@ -135,9 +135,12 @@ def _select_analysis_paths(available):
     base_files = {
         "bot.py",
         "core/config.py",
+        "core/gemini.py",
         "core/github_api.py",
         "core/memory.py",
         "core/facts.py",
+        "core/tools.py",
+        "core/agent.py",
     }
     selected = base_files.intersection(available)
 
