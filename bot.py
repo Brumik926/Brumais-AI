@@ -1,5 +1,7 @@
 import asyncio
+import logging
 
+from core.agent import run_agent
 from core.config import (
     GEMINI_API_KEY,
     GITHUB_BRANCH,
@@ -28,6 +30,8 @@ from telegram.ext import (
 )
 
 TOKEN = TELEGRAM_BOT_TOKEN
+
+logger = logging.getLogger(__name__)
 
 
 def build_chat_prompt(user_id, message):
@@ -213,7 +217,7 @@ async def github_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except GeminiError:
         await update.message.reply_text("Nepodarilo sa spojiť s Gemini API.")
     except Exception as error:
-        print("GitHub príkaz zlyhal:", repr(error))
+        logger.exception("GitHub príkaz zlyhal: %r", error)
         await update.message.reply_text("Pri spracovaní GitHub príkazu nastala chyba.")
 
 
@@ -226,22 +230,28 @@ async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await update.message.chat.send_action("typing")
     try:
-        answer = await asyncio.to_thread(ask_gemini, user_id, message)
+        # Agent loop: model si môže sám zavolať nástroj na čítanie
+        # GitHubu; pri zlyhaní sa vnútri prepne na priamu odpoveď.
+        answer = await asyncio.to_thread(run_agent, user_id, message)
         for i in range(0, len(answer), 4000):
             await update.message.reply_text(answer[i:i + 4000])
     except GeminiError as error:
-        print("Gemini chyba:", error)
+        logger.warning("Gemini chyba: %s", error)
         await update.message.reply_text(
             "Gemini API vrátilo chybu. Skontrolujeme nastavenie kľúča alebo modelu."
         )
     except Exception as error:
-        print("Chyba:", repr(error))
+        logger.exception("Chyba: %r", error)
         await update.message.reply_text(
             "Pri komunikácii s AI nastala chyba. Pozrieme sa na ňu."
         )
 
 
 def main():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     missing = validate_config()
     if missing:
         raise RuntimeError(

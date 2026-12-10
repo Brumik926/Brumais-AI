@@ -2,6 +2,7 @@ import sqlite3
 from pathlib import Path
 
 DB = Path(__file__).resolve().parent.parent / "memory" / "brumais.db"
+DB.parent.mkdir(parents=True, exist_ok=True)
 
 
 def initialize():
