@@ -15,3 +15,8 @@ reports/
 *.db
 *.sqlite
 *.sqlite3
+node_modules/
+web/dist/
+web/.vite/
+web/public/icon-192.png
+web/public/icon-512.png

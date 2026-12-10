@@ -4,3 +4,10 @@
 python-telegram-bot
 requests
 python-dotenv
+
+# Webové telo (PWA) — FastAPI backend v api/
+# Na Termuxe: pip install -r requirements.txt
+# (uvicorn je server, fastapi je webový framework; httpx potrebujú testy API)
+fastapi
+uvicorn
+httpx

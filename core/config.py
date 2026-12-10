@@ -12,6 +12,19 @@ GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 GITHUB_REPOSITORY = os.getenv("GITHUB_REPOSITORY", "Brumik926/Brumais-AI")
 GITHUB_BRANCH = os.getenv("GITHUB_BRANCH", "main")
 
+# Webové telo (PWA) — pozvánky a CORS. Tokeny tu nikdy nie sú natvrdo,
+# len sa čítajú z config/.env. BRUMAIS_INVITE_TOKENS je vo formáte
+# "meno:token,meno:token", prvý token je majiteľ (Tomáš).
+BRUMAIS_INVITE_TOKENS = os.getenv("BRUMAIS_INVITE_TOKENS", "")
+BRUMAIS_WEB_TOKEN = os.getenv("BRUMAIS_WEB_TOKEN", "")
+BRUMAIS_CORS_ORIGINS = os.getenv("BRUMAIS_CORS_ORIGINS", "")
+try:
+    BRUMAIS_RATE_LIMIT_PER_HOUR = int(
+        os.getenv("BRUMAIS_RATE_LIMIT_PER_HOUR", "30") or 30
+    )
+except ValueError:
+    BRUMAIS_RATE_LIMIT_PER_HOUR = 30
+
 
 def validate():
     missing = []

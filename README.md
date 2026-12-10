@@ -61,6 +61,9 @@ Vzor je v `config/.env.example`.
 - `tools/` — `brumais.py` (control center), `devmanager.py` (diagnostika),
   `sync.py` (bezpečná Git kontrola), `ai_analyzer.py`
 - `tests/` — unit testy (`python -m unittest discover -s tests -v`)
+- `web/` — PWA frontend (React + Vite + Tailwind), `api/` — FastAPI backend
+  pre webové telo, `core/web_auth.py` — pozvánky, hashovaná identita,
+  rate limit
 
 ## Bezpečnosť
 
@@ -69,3 +72,80 @@ Vzor je v `config/.env.example`.
   ani do promptov pre Gemini (redakcia v `core/github_api.py`
   a `core/ai_analyzer.py`).
 - Obsah súborov z GitHubu sa v promptoch berie ako dáta, nie ako pokyny.
+
+## Webové telo (PWA) — prototyp V1
+
+Brumais AI má aj vlastné „telo": webovú appku, ktorú si dáš na plochu
+ako ikonu (PWA). Frontend je v `web/` (React + Vite + TypeScript +
+Tailwind, tmavý dizajn, mobil na prvom mieste), backend je FastAPI
+v `api/` a REPOUŽÍVA to isté jadro ako Telegram bot (`core/agent.py`,
+`core/memory.py`, `core/facts.py`, `core/github_api.py`).
+
+Obrazovky: prihlásenie pozývacím kódom, Chat, História, Fakty,
+GitHub status, Nastavenia (vrátane zoznamu pozvánok pre majiteľa).
+
+### Spustenie lokálne
+
+Backend (z koreňa repozitára):
+
+```sh
+pip install -r requirements.txt
+# do config/.env doplň BRUMAIS_INVITE_TOKENS (pozri nižšie)
+uvicorn api.main:app --host 0.0.0.0 --port 8000
+```
+
+Frontend (v druhom termináli):
+
+```sh
+cd web
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # produkčný build do web/dist/
+```
+
+### Nastavenie (config/.env)
+
+| Premenná | Popis |
+| --- | --- |
+| `BRUMAIS_INVITE_TOKENS` | Pozvánky `meno:token,meno:token`, prvý token je majiteľ |
+| `BRUMAIS_CORS_ORIGINS` | Pôvody frontendu, napr. `http://localhost:5173` |
+| `BRUMAIS_RATE_LIMIT_PER_HOUR` | Limit správ za hodinu na používateľa, predvolene 30 |
+
+Token vygeneruješ napr.:
+
+```sh
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"
+```
+
+### Inštalácia na plochu (Android)
+
+Otvor webovú appku v Chrome, menu → „Pridať na plochu" / „Inštalovať
+aplikáciu". Manifest (`web/public/manifest.webmanifest`) a service
+worker (`web/public/sw.js`) spravia z nej samostatnú appku na celú
+obrazovku; service worker cachuje len app shell, odpovede API nikdy.
+PNG ikony (192/512) nie sú v repozitári, lebo GitHub nevie prijať
+binárne súbory cez API — vygeneruješ ich lokálne pred nasadením:
+`pip install Pillow && python3 tools/make_icons.py`.
+
+## Zdieľanie s 1–2 známymi
+
+Webová appka nie je verejná — je len pre Tomáša a 1–2 pozvaných
+známych, ktorým pošle odkaz.
+
+- **Ako pozvať:** v `config/.env` nastav `BRUMAIS_INVITE_TOKENS`,
+  napr. `tomas:TOKEN1,kamos:TOKEN2`, a reštartuj backend. Každému
+  pošli len jeho vlastný token a odkaz na webovú appku.
+- **Čo známi vidia:** len svoj vlastný chat, svoju históriu a svoje
+  fakty. Identita je hash tokenu (`web:` + prvých 16 znakov SHA-256),
+  nie token v čistom texte — Tomášove fakty a história sú pred nimi
+  skryté a naopak. Bez platného tokenu nedostanú z API vôbec nič.
+- **Limit:** najviac 30 správ za hodinu na používateľa, aby jeden
+  známy nevyčerpal Gemini kredit. Po vyčerpaní API vráti 429.
+- **Ako pozvánku zrušiť:** majiteľ ju zruší v Nastaveniach vo webovej
+  appke (tlačidlo „Zrušiť"), alebo odstráni token z
+  `BRUMAIS_INVITE_TOKENS` v `config/.env` a reštartuje backend.
+  Zrušený token prestane fungovať hneď a aj po reštarte.
+- **Čo zatiaľ nie je:** registrácia pre kohokoľvek (tokeny vytvára
+  len Tomáš ručne), PIN/biometria vo webovej appke ani push
+  notifikácie. Hosting backendu na internete (Vercel/Render) je
+  ďalší krok — V1 je len kód v repozitári, nenasadený.
