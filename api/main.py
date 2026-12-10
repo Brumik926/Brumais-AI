@@ -1,4 +1,4 @@
-"""FastAPI backend pre webové telo Brumais AI (PWA prototyp V1).
+"""Flask backend pre webové telo Brumais AI (PWA prototyp V1).
 
 Backend REPOUŽÍVA existujúce jadro: :func:`core.agent.run_agent`,
 :class:`core.memory` a :class:`core.facts`, :mod:`core.github_api`.
@@ -11,21 +11,31 @@ používateľ, história a fakty sú oddelené podľa hashu tokenu
 (pozri :mod:`core.web_auth`). Bez platného tokenu žiadny
 ``/api/*`` endpoint neodpovie — okrem ``/`` a ``/api/health``.
 
+Prečo Flask a nie FastAPI: FastAPI potrebuje ``pydantic``, ktorého
+``pydantic-core`` sa na Termuxe (Android aarch64) nedá stiahnuť
+ako hotové koleso — pip ho skúša buildovať cez maturin/Rust
+a rustup ten target nepodporuje. Flask je čistý Python,
+inštaluje sa z hotového kolesa a na Termuxe funguje bez Rustu.
+Endpointy, chybové kódy aj formát odpovedí sú rovnaké ako
+vo FastAPI verzii, aby frontend nemusel meniť nič.
+
 Spustenie (z koreňa repozitára)::
 
-    uvicorn api.main:app --host 0.0.0.0 --port 8000
+    python -m api.main
+
+alebo::
+
+    flask --app api.main run --host 0.0.0.0 --port 8000
 
 Pozvánky sa nastavujú v ``config/.env`` (``BRUMAIS_INVITE_TOKENS``),
 CORS pôvody v ``BRUMAIS_CORS_ORIGINS``.
 """
 
-import asyncio
 import logging
 import os
+from functools import wraps
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from flask import Flask, g, jsonify, request
 
 from core.agent import run_agent
 from core.config import (
@@ -50,14 +60,6 @@ logger = logging.getLogger(__name__)
 VERSION = "web-v1"
 
 
-class ChatIn(BaseModel):
-    message: str = Field(..., min_length=1, max_length=4000)
-
-
-class RememberIn(BaseModel):
-    fact: str = Field(..., min_length=1, max_length=500)
-
-
 def _cors_origins():
     raw = os.getenv(
         "BRUMAIS_CORS_ORIGINS",
@@ -67,136 +69,197 @@ def _cors_origins():
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
+def _err(status, detail):
+    """Chybová odpoveď v rovnakom tvare ako FastAPI: {"detail": ...}."""
+    return jsonify({"detail": detail}), status
+
+
+def _require_str(data, field, min_length, max_length):
+    """Overí textové pole z JSON tela. Vráti (hodnota, chybová odpoveď|None)."""
+    if not isinstance(data, dict):
+        return None, _err(422, "Telo požiadavky musí byť JSON objekt.")
+    value = data.get(field)
+    if not isinstance(value, str) or not value.strip():
+        return None, _err(422, f"Pole '{field}' je povinné.")
+    value = value.strip()
+    if len(value) < min_length or len(value) > max_length:
+        return None, _err(
+            422, f"Pole '{field}' musí mať {min_length} až {max_length} znakov."
+        )
+    return value, None
+
+
 def create_app(auth=None, limiter=None):
-    """Vytvorí FastAPI appku. ``auth``/``limiter`` slúžia testom."""
-    app = FastAPI(title="Brumais AI — webové telo", version=VERSION)
-    app.state.auth = auth if auth is not None else auth_from_env()
-    app.state.limiter = (
+    """Vytvorí Flask appku. ``auth``/``limiter`` slúžia testom."""
+    app = Flask(__name__)
+    app.auth = auth if auth is not None else auth_from_env()
+    app.limiter = (
         limiter
         if limiter is not None
         else RateLimiter(BRUMAIS_RATE_LIMIT_PER_HOUR)
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=_cors_origins(),
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["X-Brumais-Token", "Authorization", "Content-Type"],
-    )
+    @app.after_request
+    def add_cors_headers(response):
+        origin = request.headers.get("Origin", "")
+        if origin and origin in _cors_origins():
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Allow-Credentials"] = "true"
+            response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = (
+            "X-Brumais-Token, Authorization, Content-Type"
+        )
+        return response
 
-    def current_user(request: Request, token: str | None = Header(default=None, alias="X-Brumais-Token")):
-        """Závislosť: overí pozývací token z hlavičky."""
-        presented = token
-        if not presented:
-            authorization = request.headers.get("Authorization", "")
-            if authorization.lower().startswith("bearer "):
-                presented = authorization[7:].strip()
-        auth_obj = app.state.auth
-        if not auth_obj.configured:
-            raise HTTPException(
-                status_code=503,
-                detail="Webové pozvánky nie sú nastavené. Nastav BRUMAIS_INVITE_TOKENS v config/.env a reštartuj backend.",
-            )
-        user = auth_obj.authenticate(presented)
-        if user is None:
-            raise HTTPException(status_code=401, detail="Neplatný alebo zrušený pozývací kód.")
-        return user
+    @app.before_request
+    def handle_preflight():
+        if request.method == "OPTIONS":
+            return "", 204
+
+    def current_user(func):
+        """Dekorátor: overí pozývací token z hlavičky."""
+
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            presented = request.headers.get("X-Brumais-Token", "")
+            if not presented:
+                authorization = request.headers.get("Authorization", "")
+                if authorization.lower().startswith("bearer "):
+                    presented = authorization[7:].strip()
+            auth_obj = app.auth
+            if not auth_obj.configured:
+                return _err(
+                    503,
+                    "Webové pozvánky nie sú nastavené. Nastav "
+                    "BRUMAIS_INVITE_TOKENS v config/.env a reštartuj backend.",
+                )
+            user = auth_obj.authenticate(presented)
+            if user is None:
+                return _err(401, "Neplatný alebo zrušený pozývací kód.")
+            g.user = user
+            return func(*args, **kwargs)
+
+        return wrapper
 
     @app.get("/")
     def root():
-        return {"ok": True, "service": "brumais-web", "version": VERSION}
+        return jsonify({"ok": True, "service": "brumais-web", "version": VERSION})
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "service": "brumais-web", "version": VERSION}
+        return jsonify({"ok": True, "service": "brumais-web", "version": VERSION})
 
     @app.get("/api/status")
-    def status(user: dict = Depends(current_user)):
-        app.state.auth.touch(user["user_id"], user["name"])
-        return {
-            "ok": True,
-            "repository": GITHUB_REPOSITORY,
-            "branch": GITHUB_BRANCH,
-            "user": user["name"],
-            "is_owner": user["is_owner"],
-            "version": VERSION,
-            "rate_limit_per_hour": app.state.limiter.limit,
-            "rate_remaining": app.state.limiter.remaining(user["user_id"]),
-        }
+    @current_user
+    def status():
+        user = g.user
+        app.auth.touch(user["user_id"], user["name"])
+        return jsonify(
+            {
+                "ok": True,
+                "repository": GITHUB_REPOSITORY,
+                "branch": GITHUB_BRANCH,
+                "user": user["name"],
+                "is_owner": user["is_owner"],
+                "version": VERSION,
+                "rate_limit_per_hour": app.limiter.limit,
+                "rate_remaining": app.limiter.remaining(user["user_id"]),
+            }
+        )
 
     @app.post("/api/chat")
-    async def chat(payload: ChatIn, user: dict = Depends(current_user)):
-        limiter = app.state.limiter
+    @current_user
+    def chat():
+        user = g.user
+        message, error = _require_str(request.get_json(silent=True), "message", 1, 4000)
+        if error is not None:
+            return error
+        limiter = app.limiter
         if not limiter.allow(user["user_id"]):
-            raise HTTPException(
-                status_code=429,
-                detail=f"Limit {limiter.limit} správ za hodinu vyčerpaný. Skús znova o hodinu.",
+            return _err(
+                429,
+                f"Limit {limiter.limit} správ za hodinu vyčerpaný. "
+                "Skús znova o hodinu.",
             )
-        app.state.auth.touch(user["user_id"], user["name"], count_message=True)
+        app.auth.touch(user["user_id"], user["name"], count_message=True)
         try:
-            answer = await asyncio.to_thread(
-                run_agent, user["user_id"], payload.message
-            )
+            answer = run_agent(user["user_id"], message)
         except GeminiError as error:
             logger.warning("Chat zlyhal pre %s: %s", user["name"], error)
-            raise HTTPException(status_code=502, detail=str(error)) from error
-        return {"answer": answer}
+            return _err(502, str(error))
+        return jsonify({"answer": answer})
 
     @app.get("/api/history")
-    def history(limit: int = 10, user: dict = Depends(current_user)):
-        limit = max(1, min(int(limit), 50))
-        rows = load_history(user["user_id"], limit)
-        return {
-            "messages": [
-                {"role": role, "content": content} for role, content in rows
-            ]
-        }
+    @current_user
+    def history():
+        raw_limit = request.args.get("limit", "10")
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            return _err(422, "Parameter 'limit' musí byť celé číslo.")
+        limit = max(1, min(limit, 50))
+        rows = load_history(g.user["user_id"], limit)
+        return jsonify(
+            {"messages": [{"role": role, "content": content} for role, content in rows]}
+        )
 
     @app.get("/api/facts")
-    def facts(user: dict = Depends(current_user)):
-        rows = get_facts(user["user_id"])
-        return {"facts": [{"id": fact_id, "fact": fact} for fact_id, fact in rows]}
+    @current_user
+    def facts():
+        rows = get_facts(g.user["user_id"])
+        return jsonify({"facts": [{"id": fact_id, "fact": fact} for fact_id, fact in rows]})
 
     @app.post("/api/remember")
-    def remember(payload: RememberIn, user: dict = Depends(current_user)):
-        saved = remember_fact(user["user_id"], payload.fact)
-        return {"saved": bool(saved)}
+    @current_user
+    def remember():
+        fact, error = _require_str(request.get_json(silent=True), "fact", 1, 500)
+        if error is not None:
+            return error
+        saved = remember_fact(g.user["user_id"], fact)
+        return jsonify({"saved": bool(saved)})
 
     @app.post("/api/forget")
-    def forget(payload: RememberIn, user: dict = Depends(current_user)):
-        removed = forget_fact(user["user_id"], payload.fact)
-        return {"removed": bool(removed)}
+    @current_user
+    def forget():
+        fact, error = _require_str(request.get_json(silent=True), "fact", 1, 500)
+        if error is not None:
+            return error
+        removed = forget_fact(g.user["user_id"], fact)
+        return jsonify({"removed": bool(removed)})
 
     @app.post("/api/reset")
-    def reset(user: dict = Depends(current_user)):
-        clear_history(user["user_id"])
-        return {"ok": True}
+    @current_user
+    def reset():
+        clear_history(g.user["user_id"])
+        return jsonify({"ok": True})
 
     @app.get("/api/github/status")
-    def github_status(user: dict = Depends(current_user)):
+    @current_user
+    def github_status():
         try:
             data = get_repository_status()
         except Exception as error:
-            raise HTTPException(status_code=502, detail=str(error)) from error
-        return data
+            return _err(502, str(error))
+        return jsonify(data)
 
     @app.get("/api/invites")
-    def invites(user: dict = Depends(current_user)):
-        if not user["is_owner"]:
-            raise HTTPException(status_code=403, detail="Len majiteľ vidí pozvánky.")
-        return {"invites": app.state.auth.list_invites()}
+    @current_user
+    def invites():
+        if not g.user["is_owner"]:
+            return _err(403, "Len majiteľ vidí pozvánky.")
+        return jsonify({"invites": app.auth.list_invites()})
 
-    @app.delete("/api/invites/{name}")
-    def revoke_invite(name: str, user: dict = Depends(current_user)):
-        if not user["is_owner"]:
-            raise HTTPException(status_code=403, detail="Len majiteľ ruší pozvánky.")
-        if not app.state.auth.revoke(name):
-            raise HTTPException(
-                status_code=400,
-                detail="Pozvánku sa nepodarilo zrušiť (majiteľa alebo neexistujúce meno).",
+    @app.delete("/api/invites/<name>")
+    @current_user
+    def revoke_invite(name):
+        if not g.user["is_owner"]:
+            return _err(403, "Len majiteľ ruší pozvánky.")
+        if not app.auth.revoke(name):
+            return _err(
+                400, "Pozvánku sa nepodarilo zrušiť (majiteľa alebo neexistujúce meno)."
             )
-        return {"ok": True, "revoked": name}
+        return jsonify({"ok": True, "revoked": name})
 
     return app
 
@@ -205,7 +268,5 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    import uvicorn
-
     logging.basicConfig(level=logging.INFO)
-    uvicorn.run("api.main:app", host="0.0.0.0", port=8000)
+    app.run(host="0.0.0.0", port=8000)

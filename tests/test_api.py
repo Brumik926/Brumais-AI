@@ -3,8 +3,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
-
 from api.main import create_app
 from core import facts, memory, web_auth
 
@@ -26,7 +24,7 @@ class _TempDbTest(unittest.TestCase):
             db_path=self.db,
         )
         self.limiter = web_auth.RateLimiter(limit_per_hour=30)
-        self.client = TestClient(create_app(auth=self.auth, limiter=self.limiter))
+        self.client = create_app(auth=self.auth, limiter=self.limiter).test_client()
 
     def tearDown(self):
         memory.DB = self._orig_memory_db
@@ -34,8 +32,8 @@ class _TempDbTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_root_and_health_without_token(self):
-        self.assertEqual(self.client.get("/").json()["ok"], True)
-        self.assertEqual(self.client.get("/api/health").json()["ok"], True)
+        self.assertEqual(self.client.get("/").get_json()["ok"], True)
+        self.assertEqual(self.client.get("/api/health").get_json()["ok"], True)
 
     def test_api_requires_token(self):
         self.assertEqual(self.client.get("/api/status").status_code, 401)
@@ -52,7 +50,7 @@ class _TempDbTest(unittest.TestCase):
             "/api/status", headers={"X-Brumais-Token": "token-tomas-123"}
         )
         self.assertEqual(response.status_code, 200)
-        body = response.json()
+        body = response.get_json()
         self.assertEqual(body["user"], "tomas")
         self.assertTrue(body["is_owner"])
         self.assertEqual(body["rate_limit_per_hour"], 30)
@@ -71,7 +69,7 @@ class _TempDbTest(unittest.TestCase):
                 headers={"X-Brumais-Token": "token-tomas-123"},
             )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["answer"], "Odpoveď na: ahoj tomas")
+        self.assertEqual(response.get_json()["answer"], "Odpoveď na: ahoj tomas")
         tomas_id = run.call_args[0][0]
 
         with patch("api.main.run_agent", side_effect=fake_run) as run_kamos:
@@ -84,10 +82,10 @@ class _TempDbTest(unittest.TestCase):
         # Každý vidí len svoju históriu.
         tomas_history = self.client.get(
             "/api/history", headers={"X-Brumais-Token": "token-tomas-123"}
-        ).json()["messages"]
+        ).get_json()["messages"]
         kamos_history = self.client.get(
             "/api/history", headers={"X-Brumais-Token": "token-kamos-456"}
-        ).json()["messages"]
+        ).get_json()["messages"]
         self.assertEqual(len(tomas_history), 2)
         self.assertEqual(len(kamos_history), 2)
         self.assertNotEqual(tomas_id, kamos_id)
@@ -96,7 +94,7 @@ class _TempDbTest(unittest.TestCase):
 
     def test_chat_rate_limit_returns_429(self):
         self.limiter = web_auth.RateLimiter(limit_per_hour=1)
-        self.client = TestClient(create_app(auth=self.auth, limiter=self.limiter))
+        self.client = create_app(auth=self.auth, limiter=self.limiter).test_client()
         with patch("api.main.run_agent", return_value="OK"):
             first = self.client.post(
                 "/api/chat",
@@ -115,8 +113,8 @@ class _TempDbTest(unittest.TestCase):
         headers_tomas = {"X-Brumais-Token": "token-tomas-123"}
         headers_kamos = {"X-Brumais-Token": "token-kamos-456"}
         self.client.post("/api/remember", json={"fact": "Mám rád kávu"}, headers=headers_tomas)
-        tomas_facts = self.client.get("/api/facts", headers=headers_tomas).json()["facts"]
-        kamos_facts = self.client.get("/api/facts", headers=headers_kamos).json()["facts"]
+        tomas_facts = self.client.get("/api/facts", headers=headers_tomas).get_json()["facts"]
+        kamos_facts = self.client.get("/api/facts", headers=headers_kamos).get_json()["facts"]
         self.assertEqual(len(tomas_facts), 1)
         self.assertEqual(len(kamos_facts), 0)
 
@@ -124,7 +122,7 @@ class _TempDbTest(unittest.TestCase):
         headers_kamos = {"X-Brumais-Token": "token-kamos-456"}
         headers_tomas = {"X-Brumais-Token": "token-tomas-123"}
         self.assertEqual(self.client.get("/api/invites", headers=headers_kamos).status_code, 403)
-        invites = self.client.get("/api/invites", headers=headers_tomas).json()["invites"]
+        invites = self.client.get("/api/invites", headers=headers_tomas).get_json()["invites"]
         self.assertEqual([i["name"] for i in invites], ["tomas", "kamos"])
         self.assertNotIn("token-kamos-456", str(invites))
         response = self.client.delete("/api/invites/kamos", headers=headers_tomas)
@@ -142,7 +140,7 @@ class _TempDbTest(unittest.TestCase):
                 "/api/github/status", headers={"X-Brumais-Token": "token-tomas-123"}
             )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["full_name"], "Brumik926/Brumais-AI")
+        self.assertEqual(response.get_json()["full_name"], "Brumik926/Brumais-AI")
 
 
 if __name__ == "__main__":

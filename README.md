@@ -61,7 +61,7 @@ Vzor je v `config/.env.example`.
 - `tools/` — `brumais.py` (control center), `devmanager.py` (diagnostika),
   `sync.py` (bezpečná Git kontrola), `ai_analyzer.py`
 - `tests/` — unit testy (`python -m unittest discover -s tests -v`)
-- `web/` — PWA frontend (React + Vite + Tailwind), `api/` — FastAPI backend
+- `web/` — PWA frontend (React + Vite + Tailwind), `api/` — Flask backend
   pre webové telo, `core/web_auth.py` — pozvánky, hashovaná identita,
   rate limit
 
@@ -77,9 +77,15 @@ Vzor je v `config/.env.example`.
 
 Brumais AI má aj vlastné „telo": webovú appku, ktorú si dáš na plochu
 ako ikonu (PWA). Frontend je v `web/` (React + Vite + TypeScript +
-Tailwind, tmavý dizajn, mobil na prvom mieste), backend je FastAPI
+Tailwind, tmavý dizajn, mobil na prvom mieste), backend je Flask
 v `api/` a REPOUŽÍVA to isté jadro ako Telegram bot (`core/agent.py`,
 `core/memory.py`, `core/facts.py`, `core/github_api.py`).
+
+> Prečo Flask a nie FastAPI: FastAPI potrebuje `pydantic`, ktorého
+> `pydantic-core` sa na Termuxe (Android aarch64) nedá stiahnuť ako
+> hotové koleso — pip ho skúša buildovať cez maturin/Rust a to tam
+> padá. Flask je čistý Python, inštaluje sa bez Rustu, a endpointy
+> aj odpovede sú rovnaké ako vo FastAPI verzii.
 
 Obrazovky: prihlásenie pozývacím kódom, Chat, História, Fakty,
 GitHub status, Nastavenia (vrátane zoznamu pozvánok pre majiteľa).
@@ -91,7 +97,8 @@ Backend (z koreňa repozitára):
 ```sh
 pip install -r requirements.txt
 # do config/.env doplň BRUMAIS_INVITE_TOKENS (pozri nižšie)
-uvicorn api.main:app --host 0.0.0.0 --port 8000
+python -m api.main
+# alebo: flask --app api.main run --host 0.0.0.0 --port 8000
 ```
 
 Frontend (v druhom termináli):

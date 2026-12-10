@@ -5,9 +5,12 @@ python-telegram-bot
 requests
 python-dotenv
 
-# Webové telo (PWA) — FastAPI backend v api/
+# Webové telo (PWA) — Flask backend v api/
 # Na Termuxe: pip install -r requirements.txt
-# (uvicorn je server, fastapi je webový framework; httpx potrebujú testy API)
-fastapi
-uvicorn
+# Flask namiesto FastAPI: FastAPI potrebuje pydantic, ktorého
+# pydantic-core sa na Androide (aarch64) nedá stiahnuť ako hotové
+# koleso a pip ho skúša buildovať cez Rust (maturin), čo na Termuxe
+# padá. Flask je čistý Python a inštaluje sa bez Rustu.
+# (httpx zostáva, používa ho python-telegram-bot)
+Flask
 httpx
