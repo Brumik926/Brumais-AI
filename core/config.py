@@ -20,10 +20,10 @@ BRUMAIS_WEB_TOKEN = os.getenv("BRUMAIS_WEB_TOKEN", "")
 BRUMAIS_CORS_ORIGINS = os.getenv("BRUMAIS_CORS_ORIGINS", "")
 try:
     BRUMAIS_RATE_LIMIT_PER_HOUR = int(
-        os.getenv("BRUMAIS_RATE_LIMIT_PER_HOUR", "30") or 30
+        os.getenv("BRUMAIS_RATE_LIMIT_PER_HOUR", "100") or 100
     )
 except ValueError:
-    BRUMAIS_RATE_LIMIT_PER_HOUR = 30
+    BRUMAIS_RATE_LIMIT_PER_HOUR = 100
 
 
 def validate():

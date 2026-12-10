@@ -116,7 +116,7 @@ npm run build    # produkčný build do web/dist/
 | --- | --- |
 | `BRUMAIS_INVITE_TOKENS` | Pozvánky `meno:token,meno:token`, prvý token je majiteľ |
 | `BRUMAIS_CORS_ORIGINS` | Pôvody frontendu, napr. `http://localhost:5173` |
-| `BRUMAIS_RATE_LIMIT_PER_HOUR` | Limit správ za hodinu na používateľa, predvolene 30 |
+| `BRUMAIS_RATE_LIMIT_PER_HOUR` | Limit správ za hodinu na používateľa, predvolene 100 |
 
 Token vygeneruješ napr.:
 
@@ -146,7 +146,7 @@ známych, ktorým pošle odkaz.
   fakty. Identita je hash tokenu (`web:` + prvých 16 znakov SHA-256),
   nie token v čistom texte — Tomášove fakty a história sú pred nimi
   skryté a naopak. Bez platného tokenu nedostanú z API vôbec nič.
-- **Limit:** najviac 30 správ za hodinu na používateľa, aby jeden
+- **Limit:** najviac 100 správ za hodinu na používateľa, aby jeden
   známy nevyčerpal Gemini kredit. Po vyčerpaní API vráti 429.
 - **Ako pozvánku zrušiť:** majiteľ ju zruší v Nastaveniach vo webovej
   appke (tlačidlo „Zrušiť"), alebo odstráni token z

@@ -19,7 +19,7 @@ Ako to funguje:
   (hash tokenu sa uloží do tabuľky ``web_revoked``) alebo odstránením
   tokenu z env a reštartom backendu. Zrušený token prestane fungovať
   aj po reštarte, lebo hash zostane v databáze.
-- Rate limit: najviac 30 správ za hodinu na používateľa, aby jeden
+- Rate limit: najviac 100 správ za hodinu na používateľa, aby jeden
   známy nevyčerpal Gemini kredit. Limit je v pamäti procesu
   (po reštarte backendu sa vynuluje) a je zdokumentovaný v README.
 """
@@ -34,7 +34,7 @@ from pathlib import Path
 
 from core.memory import DB as MEMORY_DB
 
-RATE_LIMIT_PER_HOUR = 30
+RATE_LIMIT_PER_HOUR = 100
 
 
 def hash_token(token):

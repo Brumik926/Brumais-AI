@@ -376,7 +376,7 @@ export default function App() {
             <div>
               <p className="text-slate-400">Limit</p>
               <p>
-                {status?.rate_remaining ?? "—"} / {status?.rate_limit_per_hour ?? 30} správ za hodinu.
+                {status?.rate_remaining ?? "—"} / {status?.rate_limit_per_hour ?? 100} správ za hodinu.
               </p>
             </div>
             {status?.is_owner && (
