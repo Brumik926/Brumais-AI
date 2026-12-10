@@ -76,6 +76,16 @@ export interface Fact {
   fact: string;
 }
 
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  all_day: boolean;
+  description: string;
+  html_link: string;
+}
+
 export interface Invite {
   name: string;
   is_owner: boolean;

@@ -6,21 +6,27 @@ import {
   getBaseUrl,
   getToken,
   setSession,
+  type CalendarEvent,
   type ChatMessage,
   type Fact,
   type Invite,
   type StatusInfo,
 } from "./api";
 
-type View = "chat" | "history" | "facts" | "github" | "settings";
+type View = "chat" | "history" | "facts" | "calendar" | "github" | "settings";
 
 const TABS: { id: View; label: string }[] = [
   { id: "chat", label: "Chat" },
   { id: "history", label: "História" },
   { id: "facts", label: "Fakty" },
+  { id: "calendar", label: "Kalendár" },
   { id: "github", label: "GitHub" },
   { id: "settings", label: "Nastavenia" },
 ];
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
 export default function App() {
   const [loggedIn, setLoggedIn] = useState(false);
@@ -37,6 +43,12 @@ export default function App() {
   const [newFact, setNewFact] = useState("");
   const [github, setGithub] = useState<Record<string, unknown> | null>(null);
   const [invites, setInvites] = useState<Invite[]>([]);
+  const [calEvents, setCalEvents] = useState<CalendarEvent[]>([]);
+  const [calDate, setCalDate] = useState(todayIso());
+  const [calTitle, setCalTitle] = useState("");
+  const [calStart, setCalStart] = useState("10:00");
+  const [calEnd, setCalEnd] = useState("11:00");
+  const [calDesc, setCalDesc] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -134,11 +146,48 @@ export default function App() {
     }
   }
 
+  async function loadCalendar(date: string) {
+    try {
+      const data = await apiFetch<{ date: string; events: CalendarEvent[] }>(
+        `/api/calendar/events?date=${encodeURIComponent(date)}`
+      );
+      setCalEvents(data.events);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kalendár sa nepodarilo načítať.");
+    }
+  }
+
+  async function createCalendarEvent() {
+    const title = calTitle.trim();
+    if (!title) {
+      setError("Zadaj názov udalosti.");
+      return;
+    }
+    const start = `${calDate} ${calStart}`;
+    const end = `${calDate} ${calEnd}`;
+    if (!window.confirm(`Vytvoriť udalosť „${title}" dňa ${calDate} ${calStart}–${calEnd}?`)) {
+      return;
+    }
+    try {
+      await apiFetch("/api/calendar/events", {
+        method: "POST",
+        body: JSON.stringify({ title, start, end, description: calDesc.trim() }),
+      });
+      setCalTitle("");
+      setCalDesc("");
+      setError("");
+      await loadCalendar(calDate);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Udalosť sa nevytvorila.");
+    }
+  }
+
   function openView(next: View) {
     setView(next);
     setError("");
     if (next === "history") void loadHistory();
     if (next === "facts") void loadFacts();
+    if (next === "calendar") void loadCalendar(calDate);
     if (next === "github") void loadGithub();
     if (next === "settings") void loadInvites();
   }
@@ -333,6 +382,86 @@ export default function App() {
                 </button>
               </div>
             ))}
+          </div>
+        )}
+
+        {view === "calendar" && (
+          <div className="flex flex-col gap-3 text-sm">
+            <div className="flex items-center gap-2">
+              <input
+                type="date"
+                value={calDate}
+                onChange={(e) => {
+                  setCalDate(e.target.value);
+                  void loadCalendar(e.target.value);
+                }}
+                className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2"
+              />
+              <button
+                onClick={() => void loadCalendar(calDate)}
+                className="rounded-xl bg-slate-800 px-3 py-2"
+              >
+                Obnoviť
+              </button>
+            </div>
+            {calEvents.length === 0 && (
+              <p className="text-slate-400">Na tento deň žiadne udalosti.</p>
+            )}
+            {calEvents.map((event) => (
+              <div key={event.id} className="rounded-xl bg-slate-800 px-3 py-2">
+                <span className="font-semibold">{event.title}</span>
+                <span className="block text-xs text-slate-400">
+                  {event.all_day
+                    ? "celý deň"
+                    : `${event.start.slice(11, 16)}–${event.end.slice(11, 16)}`}
+                  {event.description ? ` · ${event.description}` : ""}
+                </span>
+              </div>
+            ))}
+            <div className="mt-2 flex flex-col gap-2 rounded-xl border border-slate-700 p-3">
+              <p className="font-semibold">Nová udalosť</p>
+              <input
+                value={calTitle}
+                onChange={(e) => setCalTitle(e.target.value)}
+                placeholder="Názov udalosti"
+                className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2"
+              />
+              <div className="flex gap-2">
+                <label className="flex-1 text-xs text-slate-400">
+                  Od
+                  <input
+                    type="time"
+                    value={calStart}
+                    onChange={(e) => setCalStart(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100"
+                  />
+                </label>
+                <label className="flex-1 text-xs text-slate-400">
+                  Do
+                  <input
+                    type="time"
+                    value={calEnd}
+                    onChange={(e) => setCalEnd(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100"
+                  />
+                </label>
+              </div>
+              <input
+                value={calDesc}
+                onChange={(e) => setCalDesc(e.target.value)}
+                placeholder="Popis (nepovinný)"
+                className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2"
+              />
+              <button
+                onClick={() => void createCalendarEvent()}
+                className="rounded-xl bg-sky-500 px-4 py-2 font-semibold text-slate-950"
+              >
+                Vytvoriť udalosť
+              </button>
+              <p className="text-xs text-slate-500">
+                Pred vytvorením sa ťa appka ešte raz spýta na potvrdenie.
+              </p>
+            </div>
           </div>
         )}
 

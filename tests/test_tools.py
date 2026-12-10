@@ -5,11 +5,21 @@ from core import tools
 
 
 class ToolsTests(unittest.TestCase):
-    def test_list_tools_has_four_read_only_tools(self):
+    def test_list_tools_has_seven_tools(self):
         names = {tool["name"] for tool in tools.list_tools()}
         self.assertEqual(
-            names, {"github_status", "github_files", "github_log", "github_analyze"}
+            names,
+            {
+                "github_status", "github_files", "github_log", "github_analyze",
+                "calendar_today", "calendar_list", "calendar_create",
+            },
         )
+        # Len calendar_create je zápis a vyžaduje potvrdenie.
+        confirmed = {
+            tool["name"] for tool in tools.list_tools()
+            if tool.get("requires_confirmation")
+        }
+        self.assertEqual(confirmed, {"calendar_create"})
         for tool in tools.list_tools():
             self.assertIn("description", tool)
             self.assertIn("parameters", tool)
@@ -94,3 +104,41 @@ class ToolsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CalendarToolsTests(unittest.TestCase):
+    def test_calendar_today_formats_events(self):
+        with patch.object(
+            tools.calendar_client, "today_events",
+            return_value=[
+                {
+                    "id": "1", "title": "Porada",
+                    "start": "2026-12-15T10:00:00+01:00",
+                    "end": "2026-12-15T11:00:00+01:00",
+                    "all_day": False, "description": "", "html_link": "",
+                }
+            ],
+        ), patch.object(
+            tools.calendar_client, "format_events_text",
+            return_value="• 10:00–11:00 Porada",
+        ):
+            result = tools.run_tool("calendar_today", {})
+        self.assertIn("Porada", result)
+
+    def test_calendar_create_validates_end_after_start(self):
+        with self.assertRaises(ValueError):
+            tools.run_tool("calendar_create", {
+                "title": "X", "start": "2026-12-15 11:00",
+                "end": "2026-12-15 10:00",
+            })
+
+    def test_calendar_error_returns_text_not_exception(self):
+        from core.calendar import CalendarError
+
+        with patch.object(
+            tools.calendar_client, "today_events",
+            side_effect=CalendarError("Kalendár nie je pripojený."),
+        ):
+            result = tools.run_tool("calendar_today", {})
+        self.assertIn("Chyba nástroja", result)
+        self.assertIn("Kalendár nie je pripojený", result)

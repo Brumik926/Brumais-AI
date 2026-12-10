@@ -141,6 +141,7 @@ def _select_analysis_paths(available):
         "core/facts.py",
         "core/tools.py",
         "core/agent.py",
+        "core/calendar.py",
     }
     selected = base_files.intersection(available)
 

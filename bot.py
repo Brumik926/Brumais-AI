@@ -1,7 +1,9 @@
 import asyncio
 import logging
 
+from core import calendar as calendar_client
 from core.agent import run_agent
+from core.calendar import CalendarError
 from core.config import (
     GEMINI_API_KEY,
     GITHUB_BRANCH,
@@ -221,6 +223,66 @@ async def github_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Pri spracovaní GitHub príkazu nastala chyba.")
 
 
+async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Kalendár: /kalendar, /kalendar YYYY-MM-DD, /kalendar vytvor ..."""
+    if str(update.effective_user.id) != OWNER_ID:
+        return
+    args = context.args
+    if not args or args[0].lower() in ("help", "pomoc"):
+        await update.message.reply_text(
+            "📅 Brumais AI – Kalendár (Google)\n\n"
+            "/kalendar – dnešné udalosti\n"
+            "/kalendar YYYY-MM-DD – udalosti na deň\n"
+            "/kalendar vytvor Názov | YYYY-MM-DD HH:MM | YYYY-MM-DD HH:MM | popis\n\n"
+            "Vytvorenie z príkazu je výslovné, agent z voľného chatu"
+            " sa najprv vždy spýta na potvrdenie."
+        )
+        return
+    if args[0].lower() == "vytvor":
+        parts = " ".join(args[1:]).split("|")
+        parts = [part.strip() for part in parts]
+        if len(parts) < 3 or not parts[0] or not parts[1] or not parts[2]:
+            await update.message.reply_text(
+                "Použitie: /kalendar vytvor Názov | YYYY-MM-DD HH:MM | "
+                "YYYY-MM-DD HH:MM | popis (popis je nepovinný)"
+            )
+            return
+        title, start, end = parts[0], parts[1], parts[2]
+        description = parts[3] if len(parts) > 3 else ""
+        await update.message.chat.send_action("typing")
+        try:
+            event = await asyncio.to_thread(
+                calendar_client.create_event, title, start, end, description
+            )
+            text = (
+                "✅ Udalosť vytvorená:\n"
+                f"{event['title']}\n{event['start']} – {event['end']}"
+            )
+        except (CalendarError, ValueError) as error:
+            await update.message.reply_text(f"Udalosť sa nepodarilo vytvoriť: {error}")
+            return
+        await update.message.reply_text(text)
+        return
+    # /kalendar [dátum]
+    day_text = args[0]
+    try:
+        day = calendar_client.parse_day(day_text)
+    except ValueError as error:
+        await update.message.reply_text(str(error))
+        return
+    await update.message.chat.send_action("typing")
+    try:
+        events = await asyncio.to_thread(
+            calendar_client.list_events_for_day, day
+        )
+        text = calendar_client.format_events_text(events, day.isoformat())
+    except CalendarError as error:
+        await update.message.reply_text(f"Kalendár sa nepodarilo načítať: {error}")
+        return
+    for start_at in range(0, len(text), 3900):
+        await update.message.reply_text(text[start_at:start_at + 3900])
+
+
 async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if str(user_id) != OWNER_ID:
@@ -264,6 +326,7 @@ def main():
     app.add_handler(CommandHandler("facts", facts_command))
     app.add_handler(CommandHandler("forget", forget_command))
     app.add_handler(CommandHandler("github", github_command))
+    app.add_handler(CommandHandler("kalendar", calendar_command))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))
     print("BRUMAIS AI SA SPÚŠŤA...")
     app.run_polling()

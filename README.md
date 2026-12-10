@@ -18,6 +18,9 @@ nástroje na čítanie z GitHubu a až potom odpovedať.
 - Pamäť v SQLite (`memory/brumais.db`): história, fakty, vyhľadávanie
   v starších správach (`search_history`) a voliteľná sumarizácia
   (`summarize_history`)
+- Kalendár Google: `/kalendar` (dnešné udalosti), `/kalendar YYYY-MM-DD`,
+  `/kalendar vytvor ...` v Telegrame; záložka Kalendár vo webovej
+  appke; agent z voľného chatu vytvorenie vždy najprv potvrdí
 - Guardian: verziovanie súborov projektu s SHA256 manifestom
   (`tools/brumais.py version`), diagnostika (`tools/brumais.py check`)
 
@@ -156,3 +159,58 @@ známych, ktorým pošle odkaz.
   len Tomáš ručne), PIN/biometria vo webovej appke ani push
   notifikácie. Hosting backendu na internete (Vercel/Render) je
   ďalší krok — V1 je len kód v repozitári, nenasadený.
+
+## Kalendár (Google Calendar)
+
+Brumais AI vie čítať tvoj Google Kalendár a vytvárať v ňom udalosti.
+Klient je v `core/calendar.py` — čisté `requests`, bez
+`google-api-python-client`, aby sa na Termuxe nemusel inštalovať
+ťažký balík. Časová zóna je `Europe/Bratislava`.
+
+### Čo vie
+
+- Telegram: `/kalendar` (dnešné udalosti), `/kalendar YYYY-MM-DD`
+  (udalosti na deň), `/kalendar vytvor Názov | YYYY-MM-DD HH:MM |
+  YYYY-MM-DD HH:MM | popis` (popis je nepovinný).
+- Webová appka: záložka Kalendár — zoznam udalostí na vybraný deň
+  a formulár na vytvorenie udalosti s potvrdením pred odoslaním.
+- Agent: z voľného chatu si vie pozrieť udalosti; vytvorenie
+  **vždy najprv potvrdí otázkou** („Vytvoriť udalosť …? Odpovedz
+  áno / nie.") a až po „áno" ju naozaj vytvorí. Čakajúce
+  potvrdenie platí 10 minút.
+- Kalendár je **len Tomášov**: známi z webu dostanú na kalendárové
+  endpointy 403. Ich vlastný kalendár (s ich OAuth) je budúca fáza.
+
+### Nastavenie (robí to Tomáš sám v prehliadači)
+
+1. V [Google Cloud Console](https://console.cloud.google.com/)
+   vytvor nový projekt (alebo použi existujúci).
+2. V projekte povoľ **Google Calendar API**
+   (APIs & Services → Library → Google Calendar API → Enable).
+3. Nastav **OAuth consent screen** (External, len tvoj účet)
+   a pridaj scope `https://www.googleapis.com/auth/calendar`.
+4. Vytvor **OAuth client ID**, typ **Desktop app**
+   (APIs & Services → Credentials → Create Credentials →
+   OAuth client ID → Desktop app).
+5. Stiahni JSON a ulož ho v Termuxe ako `config/google_oauth.json`.
+6. Spusti prihlásenie:
+   ```sh
+   python3 tools/calendar_auth.py
+   ```
+   Otvor vypísanú adresu v prehliadači, prihlás sa Google účtom,
+   povoľ prístup ku kalendáru a skopírovaný kód vlož do terminálu.
+   Token sa uloží do `config/calendar_token.json` (aj s refresh
+   tokenom, takže sa pri expirácii obnoví sám).
+7. Overenie: `python bot.py` a v Telegrame `/kalendar`.
+
+### Bezpečnosť
+
+- `config/google_oauth.json` aj `config/calendar_token.json`
+  **nikdy nepatria na GitHub** — obe cesty sú v `.gitignore`.
+  Token sa nikdy nevypisuje do logu ani do chybových správ.
+- Ak token expiroval a nedá sa obnoviť, spusti
+  `tools/calendar_auth.py` znova. Ak sa token prezradí,
+  zruš ho v Google Cloud Console (Credentials → daný
+  OAuth client → Delete) a prihlás sa znova.
+- Alternatíva na testovanie bez OAuth: premenná prostredia
+  `GOOGLE_CALENDAR_ACCESS_TOKEN` (len access token, bez obnovy).

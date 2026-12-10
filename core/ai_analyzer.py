@@ -18,6 +18,7 @@ SOURCE_FILES = [
     "core/github_api.py",
     "core/tools.py",
     "core/agent.py",
+    "core/calendar.py",
     "tools/devmanager.py",
     "tools/brumais.py",
     "tools/sync.py",

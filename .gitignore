@@ -3,6 +3,8 @@
 !.env.example
 config/.env
 config/*.env
+config/calendar_token.json
+config/google_oauth.json
 __pycache__/
 *.pyc
 *.pyo

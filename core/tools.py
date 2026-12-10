@@ -1,16 +1,19 @@
 """Register nástrojov pre agenta.
 
-Všetky nástroje sú LEN NA ČÍTANIE. Žiadny nástroj nič nezapisuje
-na GitHub, nemení súbory ani neposiela správy. Sú to tenké wrappery
-nad :mod:`core.github_api`, s validáciou argumentov a orezaním
-výstupu, aby sa do promptu nedostal neúmerne veľký text.
-
-Každý nástroj má názov, slovenský popis a schému parametrov
-(JSON Schema), ktorú agent dostane v prompte.
+GitHub nástroje sú LEN NA ČÍTANIE. Kalendárové nástroje čítajú
+udalosti z Google Kalendára; ``calendar_create`` udalosť aj
+vytvorí — ale agent ho z voľného chatu nikdy nespustí hneď,
+najprv si vytvorenie uloží na potvrdenie (pozri
+:mod:`core.agent`). Priame cesty (Telegram ``/kalendar vytvor``,
+webový formulár s potvrdením) potvrdenie nepotrebujú, lebo ich
+používateľ zadal výslovne.
 """
 
 import logging
+from datetime import datetime
 
+from core import calendar as calendar_client
+from core.calendar import CalendarError
 from core.github_api import (
     GitHubAPIError,
     get_analysis_context,
@@ -71,7 +74,61 @@ TOOLS = [
         ),
         "parameters": {"type": "object", "properties": {}},
     },
+    {
+        "name": "calendar_today",
+        "description": "Dnešné udalosti z Google Kalendára.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "calendar_list",
+        "description": (
+            "Udalosti z Google Kalendára na jeden deň. Bez dátumu "
+            "vráti dnešné udalosti."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string",
+                    "description": "Dátum vo formáte YYYY-MM-DD.",
+                },
+            },
+        },
+    },
+    {
+        "name": "calendar_create",
+        "description": (
+            "Vytvorí udalosť v Google Kalendári. VŽDY vyžaduje "
+            "potvrdenie používateľa — agent ho nikdy nespustí hneď, "
+            "najprv sa používateľa spýta, či udalosť naozaj vytvoriť."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Názov udalosti."},
+                "start": {
+                    "type": "string",
+                    "description": "Začiatok, formát YYYY-MM-DD HH:MM.",
+                },
+                "end": {
+                    "type": "string",
+                    "description": "Koniec, formát YYYY-MM-DD HH:MM.",
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Popis udalosti (nepovinný).",
+                },
+            },
+            "required": ["title", "start", "end"],
+        },
+        "requires_confirmation": True,
+    },
 ]
+
+# Nástroje, ktoré agent nesmie spustiť bez potvrdenia používateľa.
+REQUIRES_CONFIRMATION = {
+    tool["name"] for tool in TOOLS if tool.get("requires_confirmation")
+}
 
 
 def list_tools():
@@ -115,6 +172,10 @@ def _format_commits(commits):
     )
 
 
+def _format_calendar(events, day_label):
+    return calendar_client.format_events_text(events, day_label)
+
+
 def run_tool(name, arguments=None):
     """Spustí nástroj a vráti jeho výstup ako text (pozorovanie pre agenta).
 
@@ -133,6 +194,21 @@ def run_tool(name, arguments=None):
     # volajúceho, preto vyhodí výnimku (agent sa z nej vie poučiť).
     path = ""
     limit = 7
+    if name == "calendar_list":
+        cal_date = arguments.get("date", "") or ""
+        if cal_date and not isinstance(cal_date, str):
+            raise ValueError("Argument 'date' musí byť text YYYY-MM-DD.")
+    elif name == "calendar_create":
+        title = arguments.get("title", "")
+        start = arguments.get("start", "")
+        end = arguments.get("end", "")
+        description = arguments.get("description", "")
+        if not isinstance(title, str) or not isinstance(start, str) \
+                or not isinstance(end, str) or not isinstance(description, str):
+            raise ValueError("Argumenty calendar_create musia byť text.")
+        # Validácia časov tu, aby agent dostal chybu skôr, než sa
+        # čokoľvek uloží na potvrdenie.
+        calendar_client.validate_event(title, start, end)
     if name == "github_files":
         path = arguments.get("path", "")
         if not isinstance(path, str):
@@ -159,9 +235,36 @@ def run_tool(name, arguments=None):
             )
         elif name == "github_analyze":
             result = get_analysis_context(GITHUB_REPOSITORY, GITHUB_BRANCH)
+        elif name == "calendar_today":
+            events = calendar_client.today_events()
+            result = _format_calendar(
+                events, datetime.now(calendar_client.TZ).date().isoformat()
+            )
+        elif name == "calendar_list":
+            cal_date = arguments.get("date", "") or ""
+            if cal_date:
+                day = calendar_client.parse_day(cal_date)
+                events = calendar_client.list_events_for_day(day)
+                result = _format_calendar(events, day.isoformat())
+            else:
+                events = calendar_client.today_events()
+                result = _format_calendar(
+                    events, datetime.now(calendar_client.TZ).date().isoformat()
+                )
+        elif name == "calendar_create":
+            event = calendar_client.create_event(
+                arguments.get("title", ""),
+                arguments.get("start", ""),
+                arguments.get("end", ""),
+                arguments.get("description", ""),
+            )
+            result = (
+                "✅ Udalosť vytvorená: "
+                f"{event['title']} ({event['start']} – {event['end']})"
+            )
         else:  # pragma: no cover - názov už overený vyššie
             raise ValueError(f"Neznámy nástroj: {name}")
-    except (GitHubAPIError, ValueError) as error:
+    except (GitHubAPIError, CalendarError, ValueError) as error:
         logger.warning("Nástroj %s zlyhal: %s", name, error)
         return f"Chyba nástroja {name}: {error}"
 

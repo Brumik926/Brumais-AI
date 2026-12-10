@@ -33,11 +33,14 @@ CORS pôvody v ``BRUMAIS_CORS_ORIGINS``.
 
 import logging
 import os
+from datetime import datetime
 from functools import wraps
 
 from flask import Flask, g, jsonify, request
 
+from core import calendar as calendar_client
 from core.agent import run_agent
+from core.calendar import CalendarError, CalendarNotConnectedError
 from core.config import (
     BRUMAIS_RATE_LIMIT_PER_HOUR,
     GITHUB_BRANCH,
@@ -142,6 +145,24 @@ def create_app(auth=None, limiter=None):
 
         return wrapper
 
+    def owner_only(func):
+        """Dekorátor: len majiteľ (Tomáš).
+
+        Kalendár je v tejto verzii len Tomášov — známi dostanú 403.
+        Ich vlastný kalendár (s ich OAuth) je budúca fáza.
+        """
+
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            if not g.user.get("is_owner"):
+                return _err(
+                    403,
+                    "Kalendár je len pre majiteľa. Známi ho zatiaľ nepoužívajú.",
+                )
+            return func(*args, **kwargs)
+
+        return wrapper
+
     @app.get("/")
     def root():
         return jsonify({"ok": True, "service": "brumais-web", "version": VERSION})
@@ -242,6 +263,56 @@ def create_app(auth=None, limiter=None):
         except Exception as error:
             return _err(502, str(error))
         return jsonify(data)
+
+    @app.get("/api/calendar/events")
+    @current_user
+    @owner_only
+    def calendar_events():
+        raw_date = request.args.get("date", "")
+        try:
+            day = (
+                calendar_client.parse_day(raw_date)
+                if raw_date
+                else datetime.now(calendar_client.TZ).date()
+            )
+        except ValueError as error:
+            return _err(422, str(error))
+        try:
+            events = calendar_client.list_events_for_day(day)
+        except CalendarNotConnectedError as error:
+            return _err(503, str(error))
+        except CalendarError as error:
+            return _err(502, str(error))
+        return jsonify({"date": day.isoformat(), "events": events})
+
+    @app.post("/api/calendar/events")
+    @current_user
+    @owner_only
+    def calendar_create():
+        data = request.get_json(silent=True)
+        title, error = _require_str(data, "title", 1, 200)
+        if error is not None:
+            return error
+        start, error = _require_str(data, "start", 1, 100)
+        if error is not None:
+            return error
+        end, error = _require_str(data, "end", 1, 100)
+        if error is not None:
+            return error
+        description = data.get("description", "")
+        if not isinstance(description, str):
+            return _err(422, "Pole 'description' musí byť text.")
+        try:
+            event = calendar_client.create_event(
+                title, start, end, description
+            )
+        except ValueError as error:
+            return _err(422, str(error))
+        except CalendarNotConnectedError as error:
+            return _err(503, str(error))
+        except CalendarError as error:
+            return _err(502, str(error))
+        return jsonify({"event": event}), 201
 
     @app.get("/api/invites")
     @current_user

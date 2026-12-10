@@ -142,6 +142,67 @@ class _TempDbTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["full_name"], "Brumik926/Brumais-AI")
 
+    def test_calendar_events_owner_only(self):
+        headers_kamos = {"X-Brumais-Token": "token-kamos-456"}
+        headers_tomas = {"X-Brumais-Token": "token-tomas-123"}
+        # Známy dostane 403, majiteľ s mocknutým klientom 200.
+        self.assertEqual(
+            self.client.get("/api/calendar/events", headers=headers_kamos).status_code,
+            403,
+        )
+        with patch(
+            "api.main.calendar_client.list_events_for_day",
+            return_value=[{"id": "1", "title": "Porada", "start": "2026-12-15T10:00:00+01:00",
+                           "end": "2026-12-15T11:00:00+01:00", "all_day": False,
+                           "description": "", "html_link": ""}],
+        ):
+            response = self.client.get(
+                "/api/calendar/events?date=2026-12-15", headers=headers_tomas
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["date"], "2026-12-15")
+        self.assertEqual(len(response.get_json()["events"]), 1)
+
+    def test_calendar_events_invalid_date_returns_422(self):
+        headers = {"X-Brumais-Token": "token-tomas-123"}
+        response = self.client.get("/api/calendar/events?date=15.12.2026", headers=headers)
+        self.assertEqual(response.status_code, 422)
+
+    def test_calendar_create_owner_only_and_validates(self):
+        headers_kamos = {"X-Brumais-Token": "token-kamos-456"}
+        headers_tomas = {"X-Brumais-Token": "token-tomas-123"}
+        self.assertEqual(
+            self.client.post(
+                "/api/calendar/events",
+                json={"title": "X", "start": "2026-12-15 10:00", "end": "2026-12-15 11:00"},
+                headers=headers_kamos,
+            ).status_code,
+            403,
+        )
+        # Koniec pred začiatkom -> 422, kalendár sa ani nevolá.
+        response = self.client.post(
+            "/api/calendar/events",
+            json={"title": "X", "start": "2026-12-15 11:00", "end": "2026-12-15 10:00"},
+            headers=headers_tomas,
+        )
+        self.assertEqual(response.status_code, 422)
+        with patch(
+            "api.main.calendar_client.create_event",
+            return_value={"id": "9", "title": "Porada",
+                          "start": "2026-12-15T10:00:00+01:00",
+                          "end": "2026-12-15T11:00:00+01:00",
+                          "all_day": False, "description": "",
+                          "html_link": ""},
+        ) as create:
+            response = self.client.post(
+                "/api/calendar/events",
+                json={"title": "Porada", "start": "2026-12-15 10:00",
+                      "end": "2026-12-15 11:00"},
+                headers=headers_tomas,
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.get_json()["event"]["title"], "Porada")
+        create.assert_called_once()
 
 if __name__ == "__main__":
     unittest.main()
