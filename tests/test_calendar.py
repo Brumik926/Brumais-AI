@@ -102,6 +102,54 @@ class CalendarApiTests(unittest.TestCase):
         self.assertIn("celý deň", text)
         self.assertIn("Test", text)
 
+    def test_all_day_birthday_not_shown_next_day(self):
+        # Narodeniny 15. 12.: Google vráti celodennú udalosť
+        # 2026-12-15 až 2026-12-16 aj pre dotaz na 16. 12.
+        birthday = {
+            **_event_item("Numero Uno - narodeniny"),
+            "start": {"date": "2026-12-15"},
+            "end": {"date": "2026-12-16"},
+        }
+        with patch.object(cal.requests, "request") as request:
+            request.return_value = _FakeResponse(200, {"items": [birthday]})
+            events_16 = cal.list_events_for_day("2026-12-16")
+            events_15 = cal.list_events_for_day("2026-12-15")
+        self.assertEqual(events_16, [])
+        self.assertEqual(len(events_15), 1)
+        self.assertTrue(events_15[0]["all_day"])
+        self.assertEqual(events_15[0]["start"], "2026-12-15")
+
+    def test_utc_datetime_shown_in_bratislava_time(self):
+        # 11:30 UTC v zime = 12:30 v Bratislave.
+        item = _event_item(
+            "Skladná + komunita",
+            start="2026-12-16T11:30:00Z",
+            end="2026-12-16T14:30:00+00:00",
+        )
+        event = cal.format_event(item)
+        self.assertEqual(event["start"], "2026-12-16T12:30:00+01:00")
+        self.assertEqual(event["end"], "2026-12-16T15:30:00+01:00")
+        text = cal.format_events_text([event], "2026-12-16")
+        self.assertIn("12:30–15:30 Skladná + komunita", text)
+        # Aj surový UTC čas priamo v texte sa prepočíta.
+        raw = {**event, "start": "2026-12-16T11:30:00Z",
+               "end": "2026-12-16T14:30:00Z"}
+        self.assertIn(
+            "12:30–15:30", cal.format_events_text([raw], "2026-12-16")
+        )
+
+    def test_bratislava_offset_datetime_unchanged(self):
+        item = _event_item(
+            "Skladná + komunita",
+            start="2026-12-16T12:30:00+01:00",
+            end="2026-12-16T15:30:00+01:00",
+        )
+        event = cal.format_event(item)
+        self.assertEqual(event["start"], "2026-12-16T12:30:00+01:00")
+        self.assertEqual(event["end"], "2026-12-16T15:30:00+01:00")
+        text = cal.format_events_text([event], "2026-12-16")
+        self.assertIn("12:30–15:30 Skladná + komunita", text)
+
     def test_create_event_posts_body(self):
         with patch.object(cal.requests, "request") as request:
             request.return_value = _FakeResponse(200, _event_item("Porada"))
@@ -142,7 +190,13 @@ class CalendarApiTests(unittest.TestCase):
                 return _FakeResponse(200, {"access_token": "novy-token"})
             if calls.count("https://www.googleapis.com/calendar/v3/calendars/primary/events") == 1:
                 return _FakeResponse(401, {})
-            return _FakeResponse(200, {"items": [_event_item()]})
+            # Udalosť musí byť dnešná, inak ju filtrovanie dňa
+            # (správne) vyhodí.
+            today = datetime.now(cal.TZ).date().isoformat()
+            return _FakeResponse(200, {"items": [_event_item(
+                start=f"{today}T10:00:00+01:00",
+                end=f"{today}T11:00:00+01:00",
+            )]})
 
         with patch.object(cal.requests, "request", side_effect=fake_request):
             events = cal.today_events()

@@ -262,16 +262,62 @@ def _request(method, path, params=None, json_body=None, _retried=False):
         ) from error
 
 
+def _parse_api_datetime(value):
+    """ISO dateTime z Google API -> aware datetime v Bratislave.
+
+    Google môže vrátiť čas v UTC (``...Z`` alebo ``+00:00``), s iným
+    offsetom, alebo bez zóny. Bez zóny sa berie ako bratislavský.
+    Neplatný vstup vráti None.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=TZ)
+    return parsed.astimezone(TZ)
+
+
+def _to_bratislava_iso(value):
+    """dateTime z API -> ISO v Europe/Bratislava (s offsetom)."""
+    parsed = _parse_api_datetime(value)
+    return parsed.isoformat() if parsed is not None else (value or "")
+
+
+def _format_time(value):
+    """HH:MM v bratislavskom čase, nech API vráti akúkoľvek zónu."""
+    parsed = _parse_api_datetime(value)
+    if parsed is not None:
+        return parsed.strftime("%H:%M")
+    return value[11:16] if isinstance(value, str) and len(value) >= 16 else (value or "")
+
+
 def format_event(item):
-    """Udalosť z API -> jednoduchý dict pre bota, web a agenta."""
+    """Udalosť z API -> jednoduchý dict pre bota, web a agenta.
+
+    Časové udalosti sa vždy prepočítajú do Europe/Bratislava, aby
+    bot aj frontend (ktorý reže ``start[11:16]``) ukazovali miestny
+    čas, nie UTC. Celodenné udalosti zostávajú ako dátumy.
+    """
     start = item.get("start", {}) or {}
     end = item.get("end", {}) or {}
     all_day = "date" in start
+    if all_day:
+        start_value = start.get("date", "")
+        end_value = end.get("date", "")
+    else:
+        start_value = _to_bratislava_iso(start.get("dateTime", ""))
+        end_value = _to_bratislava_iso(end.get("dateTime", ""))
     return {
         "id": item.get("id", ""),
         "title": item.get("summary", "(bez názvu)"),
-        "start": start.get("dateTime") or start.get("date", ""),
-        "end": end.get("dateTime") or end.get("date", ""),
+        "start": start_value,
+        "end": end_value,
         "all_day": all_day,
         "description": item.get("description", ""),
         "html_link": item.get("htmlLink", ""),
@@ -287,8 +333,8 @@ def format_events_text(events, day_label):
         if event["all_day"]:
             lines.append(f"• celý deň: {event['title']}")
         else:
-            start = event["start"][11:16] if len(event["start"]) >= 16 else event["start"]
-            end = event["end"][11:16] if len(event["end"]) >= 16 else event["end"]
+            start = _format_time(event["start"])
+            end = _format_time(event["end"])
             lines.append(f"• {start}–{end} {event['title']}")
     return "\n".join(lines)
 
@@ -313,11 +359,47 @@ def list_events(start, end, max_results=20):
     return [format_event(item) for item in data.get("items", [])]
 
 
+def _event_on_day(event, day, window_start, window_end):
+    """Patrí udalosť (už formátovaná) do bratislavského dňa ``day``?
+
+    Celodenná udalosť má v Google ``start.date`` a exkluzívny
+    ``end.date`` (narodeniny 15. 12. sú 15. 12. až 16. 12.), a
+    Google ju pre dotaz na 16. 12. vráti tiež, lebo koniec
+    (16. 12. 00:00 UTC = 01:00 v Bratislave) prekrýva okno.
+    Preto celodenné filtrujeme na interval [start, end).
+
+    Časová udalosť patrí do dňa, ak jej interval v bratislavskom
+    čase prekrýva okno dňa — udalosť tesne po polnoci UTC tak
+    skončí v správnom bratislavskom dni.
+    """
+    if event.get("all_day"):
+        try:
+            start_day = parse_day(event.get("start", ""))
+        except ValueError:
+            return False
+        try:
+            end_day = parse_day(event.get("end", ""))
+        except ValueError:
+            end_day = start_day + timedelta(days=1)
+        if end_day <= start_day:
+            end_day = start_day + timedelta(days=1)
+        return start_day <= day < end_day
+    start_dt = _parse_api_datetime(event.get("start", ""))
+    end_dt = _parse_api_datetime(event.get("end", ""))
+    if start_dt is None:
+        return False
+    if end_dt is None or end_dt <= start_dt:
+        end_dt = start_dt
+    return start_dt < window_end and end_dt > window_start
+
+
 def list_events_for_day(day):
     """Udalosti na jeden deň (``date`` alebo ``YYYY-MM-DD``)."""
     day = day if isinstance(day, date) else parse_day(day)
     start = datetime.combine(day, time(0, 0), tzinfo=TZ)
-    return list_events(start, start + timedelta(days=1))
+    end = start + timedelta(days=1)
+    events = list_events(start, end)
+    return [e for e in events if _event_on_day(e, day, start, end)]
 
 
 def today_events():
