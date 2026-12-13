@@ -4,9 +4,8 @@ GitHub nástroje sú LEN NA ČÍTANIE. Kalendárové nástroje čítajú
 udalosti z Google Kalendára; ``calendar_create`` udalosť aj
 vytvorí — ale agent ho z voľného chatu nikdy nespustí hneď,
 najprv si vytvorenie uloží na potvrdenie (pozri
-:mod:`core.agent`). Priame cesty (Telegram ``/kalendar vytvor``,
-webový formulár s potvrdením) potvrdenie nepotrebujú, lebo ich
-používateľ zadal výslovne.
+:mod:`core.agent`). Priama cesta (Telegram ``/kalendar vytvor``) potvrdenie
+nepotrebuje, lebo ju používateľ zadal výslovne.
 """
 
 import logging

@@ -20,7 +20,7 @@ do logu ani do chybových správ.
 Časová zóna je vždy ``Europe/Bratislava``. Dátum sa zadáva
 ako ``YYYY-MM-DD``, čas ako ``YYYY-MM-DD HH:MM`` (alebo ISO
 s ``T``). Udalosti sa vytvárajú len do primárneho kalendára
-majiteľa — známi z webu kalendár v tejto verzii nepoužívajú.
+majiteľa a používa ho len Telegram bot.
 """
 
 import json
@@ -298,7 +298,7 @@ def _format_time(value):
 
 
 def format_event(item):
-    """Udalosť z API -> jednoduchý dict pre bota, web a agenta.
+    """Udalosť z API -> jednoduchý dict pre bota a agenta.
 
     Časové udalosti sa vždy prepočítajú do Europe/Bratislava, aby
     bot aj frontend (ktorý reže ``start[11:16]``) ukazovali miestny
@@ -431,7 +431,7 @@ def create_event(title, start, end, description=""):
 # Agent z voľného chatu udalosť nikdy nevytvorí hneď: najprv si ju
 # uloží sem a používateľovi vráti otázku na potvrdenie. Až keď
 # používateľ odpovie „áno", agent ju naozaj vytvorí. Priame cesty
-# (Telegram /kalendar vytvor, webový formulár s potvrdením)
+# (Telegram /kalendar vytvor)
 # potvrdenie nepotrebujú, lebo používateľ ich zadal výslovne.
 # ---------------------------------------------------------------------------
 
