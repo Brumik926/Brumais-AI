@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import datetime
 
 from core import calendar as calendar_client
 from core.agent import run_agent
@@ -228,7 +229,7 @@ async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if str(update.effective_user.id) != OWNER_ID:
         return
     args = context.args
-    if not args or args[0].lower() in ("help", "pomoc"):
+    if args and args[0].lower() in ("help", "pomoc"):
         await update.message.reply_text(
             "📅 Brumais AI – Kalendár (Google)\n\n"
             "/kalendar – dnešné udalosti\n"
@@ -238,7 +239,7 @@ async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             " sa najprv vždy spýta na potvrdenie."
         )
         return
-    if args[0].lower() == "vytvor":
+    if args and args[0].lower() == "vytvor":
         parts = " ".join(args[1:]).split("|")
         parts = [part.strip() for part in parts]
         if len(parts) < 3 or not parts[0] or not parts[1] or not parts[2]:
@@ -263,13 +264,15 @@ async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         await update.message.reply_text(text)
         return
-    # /kalendar [dátum]
-    day_text = args[0]
-    try:
-        day = calendar_client.parse_day(day_text)
-    except ValueError as error:
-        await update.message.reply_text(str(error))
-        return
+    # /kalendar [dátum] — bez dátumu dnešné udalosti
+    if args:
+        try:
+            day = calendar_client.parse_day(args[0])
+        except ValueError as error:
+            await update.message.reply_text(str(error))
+            return
+    else:
+        day = datetime.now(calendar_client.TZ).date()
     await update.message.chat.send_action("typing")
     try:
         events = await asyncio.to_thread(
