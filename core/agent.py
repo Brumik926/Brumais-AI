@@ -42,6 +42,12 @@ from core.calendar import (
 from core.facts import get_facts
 from core.gemini import GeminiError, call_gemini
 from core.memory import load_history, save_exchange, search_history
+from core.pending import (
+    clear_pending_action,
+    describe_action,
+    get_pending_action,
+    save_pending_action,
+)
 from core.tools import REQUIRES_CONFIRMATION, list_tools, run_tool
 
 logger = logging.getLogger(__name__)
@@ -166,6 +172,29 @@ def run_agent(user_id, message, max_steps=MAX_STEPS):
     observations = []
     answer = None
 
+    # Čakajúca zápisová akcia (fs_write/fs_edit/shell_run):
+    # vykoná sa len po výslovnom „áno" používateľa.
+    pending_action = get_pending_action(user_id)
+    if pending_action is not None:
+        if is_affirmative(message):
+            clear_pending_action(user_id)
+            try:
+                result = run_tool(
+                    pending_action["name"],
+                    pending_action["arguments"],
+                    confirmed=True,
+                )
+                answer = f"✅ Hotovo:\n{result[:3000]}"
+            except ValueError as error:
+                answer = f"Akcia sa nepodarila: {error}"
+            save_exchange(user_id, message, answer)
+            return answer
+        if is_negative(message):
+            clear_pending_action(user_id)
+            answer = "OK, akciu som nevykonal."
+            save_exchange(user_id, message, answer)
+            return answer
+
     # Čakajúce potvrdenie vytvorenia udalosti: používateľ odpovedal
     # na otázku z predchádzajúceho behu. Vybaví sa bez volania Gemini.
     pending = get_pending_event(user_id)
@@ -213,6 +242,16 @@ def run_agent(user_id, message, max_steps=MAX_STEPS):
                 break
             name, arguments = tool_call
             logger.info("Agent volá nástroj %s", name)
+            if name in REQUIRES_CONFIRMATION and name != "calendar_create":
+                # Zápisová akcia sa nespustí hneď: uloží sa na
+                # potvrdenie a používateľ vidí presne, čo sa vykoná.
+                save_pending_action(user_id, name, arguments)
+                answer = (
+                    describe_action(name, arguments)
+                    + "\n\nOdpovedz „áno“ na vykonanie alebo „nie“ na zrušenie."
+                )
+                save_exchange(user_id, message, answer)
+                return answer
             if name in REQUIRES_CONFIRMATION:
                 # Vytvorenie udalosti sa z voľného chatu nespustí hneď:
                 # uloží sa na potvrdenie a používateľ dostane otázku.

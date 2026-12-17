@@ -21,6 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SERVER_PATH = REPO_ROOT / "mcp" / "server.py"
 
 READ_ONLY_TOOLS = {"fs_list", "fs_read", "fs_search", "git", "system_info"}
+CONFIRM_TOOLS = {"fs_write", "fs_edit", "shell_run"}
 
 
 class MCPError(Exception):
@@ -82,12 +83,13 @@ class MCPClient:
                 raise MCPError(msg["error"].get("message", "Chyba MCP servera."))
             return msg.get("result") or {}
 
-    def call_tool(self, name, arguments=None):
-        if name not in READ_ONLY_TOOLS:
+    def call_tool(self, name, arguments=None, confirmed=False):
+        if name in CONFIRM_TOOLS and not confirmed:
             raise MCPError(
-                f"Nástroj {name} zatiaľ nie je sprístupnený. "
-                "Zápisové nástroje prídu s potvrdzovaním akcií."
+                f"Nástroj {name} vyžaduje potvrdenie používateľa."
             )
+        if name not in READ_ONLY_TOOLS | CONFIRM_TOOLS:
+            raise MCPError(f"Nástroj {name} nie je sprístupnený.")
         with self._lock:
             try:
                 self._start()
@@ -110,9 +112,9 @@ class MCPClient:
 _client = None
 
 
-def call_mcp_tool(name, arguments=None):
+def call_mcp_tool(name, arguments=None, confirmed=False):
     """Zavolá nástroj na zdieľanom MCP klientovi a vráti text výsledku."""
     global _client
     if _client is None:
         _client = MCPClient()
-    return _client.call_tool(name, arguments)
+    return _client.call_tool(name, arguments, confirmed=confirmed)

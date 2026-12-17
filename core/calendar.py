@@ -28,7 +28,7 @@ import logging
 import os
 import sqlite3
 import unicodedata
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -486,7 +486,7 @@ def get_pending_event(user_id):
     except (TypeError, ValueError):
         clear_pending_event(user_id)
         return None
-    age = (datetime.now() - created).total_seconds()
+    age = (datetime.now(timezone.utc).replace(tzinfo=None) - created).total_seconds()
     if age > PENDING_TTL_SECONDS:
         clear_pending_event(user_id)
         return None

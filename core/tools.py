@@ -150,8 +150,33 @@ TOOLS = [
             "action": {"type": "string"},
             "path": {"type": "string"}}, "required": ["action"]},
     },
-]
 
+    {
+        "name": "fs_write",
+        "description": "Zapíše textový súbor v telefóne. VŽDY vyžaduje potvrdenie používateľa.",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}, "content": {"type": "string"}},
+            "required": ["path", "content"]},
+        "requires_confirmation": True,
+    },
+    {
+        "name": "fs_edit",
+        "description": "Nahradí text v súbore v telefóne. VŽDY vyžaduje potvrdenie používateľa.",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}, "old_text": {"type": "string"},
+            "new_text": {"type": "string"}},
+            "required": ["path", "old_text", "new_text"]},
+        "requires_confirmation": True,
+    },
+    {
+        "name": "shell_run",
+        "description": "Spustí príkaz v termináli telefónu (testy, buildy, skripty). VŽDY vyžaduje potvrdenie používateľa.",
+        "parameters": {"type": "object", "properties": {
+            "command": {"type": "string"}, "cwd": {"type": "string"}},
+            "required": ["command"]},
+        "requires_confirmation": True,
+    },
+]
 # Nástroje, ktoré agent nesmie spustiť bez potvrdenia používateľa.
 REQUIRES_CONFIRMATION = {
     tool["name"] for tool in TOOLS if tool.get("requires_confirmation")
@@ -203,7 +228,7 @@ def _format_calendar(events, day_label):
     return calendar_client.format_events_text(events, day_label)
 
 
-def run_tool(name, arguments=None):
+def run_tool(name, arguments=None, confirmed=False):
     """Spustí nástroj a vráti jeho výstup ako text (pozorovanie pre agenta).
 
     :param name: názov nástroja z :func:`list_tools`
@@ -289,8 +314,9 @@ def run_tool(name, arguments=None):
                 "✅ Udalosť vytvorená: "
                 f"{event['title']} ({event['start']} – {event['end']})"
             )
-        elif name in ("fs_list", "fs_read", "fs_search", "git"):
-            result = call_mcp_tool(name, arguments)
+        elif name in ("fs_list", "fs_read", "fs_search", "git",
+                      "fs_write", "fs_edit", "shell_run"):
+            result = call_mcp_tool(name, arguments, confirmed=confirmed)
     except (GitHubAPIError, CalendarError, MCPError, ValueError) as error:
         logger.warning("Nástroj %s zlyhal: %s", name, error)
         return f"Chyba nástroja {name}: {error}"
