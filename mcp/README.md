@@ -1,0 +1,51 @@
+# Brumik MCP
+
+Vývojársky MCP server pre Brumaisa a AndCode. Čistý Python,
+len štandardná knižnica — v Termuxe netreba nič inštalovať.
+
+## Nástroje (fáza 1)
+
+- `fs_list`, `fs_read`, `fs_write`, `fs_edit`, `fs_search` — súbory a kód
+- `shell_run` — terminál, skripty, testy, buildy (nebezpečné príkazy
+  vyžadujú `confirm=true`)
+- `git` — status, diff, log, branch (len čítanie)
+- `system_info`
+
+Bezpečnosť: všetko je obmedzené na `MCP_WORKSPACE`, súbory
+s tajomstvami (`.env`, kľúče) sa cez nástroje nečítajú ani nezapisujú.
+
+## Spustenie
+
+Stdio režim (Brumais, lokálni klienti):
+
+```sh
+cd ~/Brumais-AI/mcp
+MCP_WORKSPACE=$HOME python3 server.py
+```
+
+HTTP režim (AndCode — agenti sa pripoja na lokálnu adresu):
+
+```sh
+cd ~/Brumais-AI/mcp
+MCP_TOKEN=<tvoj-tajny-kluc> MCP_WORKSPACE=$HOME python3 server.py --http
+```
+
+Server počúva len na `127.0.0.1:8766`, zvonku telefónu sa naň
+nedostane nikto. Token patrí len do lokálneho `config/.env`,
+nikdy do repozitára ani do chatu.
+
+V AndCode sa server registruje ako remote MCP server
+`http://127.0.0.1:8766/mcp` s hlavičkou
+`Authorization: Bearer <tvoj-tajny-kluc>`.
+
+## Testy
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+## Plán ďalších fáz
+
+2. MCP klient v Brumaisovi (aby nástroje vedel volať cez Telegram)
+3. GitHub komplet (repozitáre, PR, issues, Actions logy)
+4. Obrázky (screenshot/obrázok pre model, ktorý vie vidieť)
