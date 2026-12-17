@@ -21,6 +21,7 @@ from core.github_api import (
     list_repository_files,
 )
 from core.config import GITHUB_REPOSITORY, GITHUB_BRANCH
+from core.mcp_client import MCPError, call_mcp_tool
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +122,33 @@ TOOLS = [
             "required": ["title", "start", "end"],
         },
         "requires_confirmation": True,
+    },
+    {
+        "name": "fs_list",
+        "description": "Vypíše obsah priečinka v telefóne (cez Brumik MCP).",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "Cesta, napr. 'Brumais-AI'."}}},
+    },
+    {
+        "name": "fs_read",
+        "description": "Prečíta textový súbor v telefóne (cez Brumik MCP).",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}}, "required": ["path"]},
+    },
+    {
+        "name": "fs_search",
+        "description": "Hľadá text v súboroch v telefóne (cez Brumik MCP).",
+        "parameters": {"type": "object", "properties": {
+            "pattern": {"type": "string"},
+            "path": {"type": "string"},
+            "glob": {"type": "string"}}, "required": ["pattern"]},
+    },
+    {
+        "name": "git",
+        "description": "Git len na čítanie v lokálnom repozitári: status, diff, log, branch.",
+        "parameters": {"type": "object", "properties": {
+            "action": {"type": "string"},
+            "path": {"type": "string"}}, "required": ["action"]},
     },
 ]
 
@@ -261,9 +289,9 @@ def run_tool(name, arguments=None):
                 "✅ Udalosť vytvorená: "
                 f"{event['title']} ({event['start']} – {event['end']})"
             )
-        else:  # pragma: no cover - názov už overený vyššie
-            raise ValueError(f"Neznámy nástroj: {name}")
-    except (GitHubAPIError, CalendarError, ValueError) as error:
+        elif name in ("fs_list", "fs_read", "fs_search", "git"):
+            result = call_mcp_tool(name, arguments)
+    except (GitHubAPIError, CalendarError, MCPError, ValueError) as error:
         logger.warning("Nástroj %s zlyhal: %s", name, error)
         return f"Chyba nástroja {name}: {error}"
 
