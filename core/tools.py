@@ -176,8 +176,24 @@ TOOLS = [
             "required": ["command"]},
         "requires_confirmation": True,
     },
-]
-# Nástroje, ktoré agent nesmie spustiť bez potvrdenia používateľa.
+    {
+        "name": "github_read",
+        "description": "GitHub len na čítanie cez MCP: repos, files, read, commits, issues, prs, actions. repo vo formáte vlastník/názov.",
+        "parameters": {"type": "object", "properties": {
+            "action": {"type": "string"}, "repo": {"type": "string"},
+            "path": {"type": "string"}}, "required": ["action"]},
+    },
+    {
+        "name": "github_write",
+        "description": "Zápis na GitHub cez MCP: create_issue, comment_issue, create_pr. VŽDY vyžaduje potvrdenie používateľa.",
+        "parameters": {"type": "object", "properties": {
+            "action": {"type": "string"}, "repo": {"type": "string"},
+            "title": {"type": "string"}, "body": {"type": "string"},
+            "number": {"type": "integer"}, "head": {"type": "string"},
+            "base": {"type": "string"}}, "required": ["action", "repo"]},
+        "requires_confirmation": True,
+    },
+]# Nástroje, ktoré agent nesmie spustiť bez potvrdenia používateľa.
 REQUIRES_CONFIRMATION = {
     tool["name"] for tool in TOOLS if tool.get("requires_confirmation")
 }
@@ -315,7 +331,8 @@ def run_tool(name, arguments=None, confirmed=False):
                 f"{event['title']} ({event['start']} – {event['end']})"
             )
         elif name in ("fs_list", "fs_read", "fs_search", "git",
-                      "fs_write", "fs_edit", "shell_run"):
+                      "fs_write", "fs_edit", "shell_run",
+                      "github_read", "github_write"):
             result = call_mcp_tool(name, arguments, confirmed=confirmed)
     except (GitHubAPIError, CalendarError, MCPError, ValueError) as error:
         logger.warning("Nástroj %s zlyhal: %s", name, error)

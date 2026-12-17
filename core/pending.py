@@ -107,4 +107,9 @@ def describe_action(name, arguments):
             f"nahradiť: {_short(arguments.get('old_text'), 200)}\n"
             f"za: {_short(arguments.get('new_text'), 200)}"
         )
+    if name == "github_write":
+        return (
+            f"GitHub zápis {arguments.get('action')} v {arguments.get('repo')}:\n"
+            f"{_short(arguments.get('title') or arguments.get('body'), 300)}"
+        )
     return f"Vykonať nástroj {name} s argumentmi {_short(arguments)}"

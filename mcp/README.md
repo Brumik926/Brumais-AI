@@ -49,3 +49,20 @@ python3 -m unittest discover -s tests
 2. MCP klient v Brumaisovi (aby nástroje vedel volať cez Telegram)
 3. GitHub komplet (repozitáre, PR, issues, Actions logy)
 4. Obrázky (screenshot/obrázok pre model, ktorý vie vidieť)
+
+## GitHub a obrázky (v0.2.0)
+
+- `github_read`: repos, files, read, commits, issues, prs, actions
+- `github_write`: create_issue, comment_issue, create_pr — len s confirm=true
+- `image_read`: obrázok do 5 MB pre model, ktorý vidí (AndCode)
+- GitHub token patrí len lokálne do `config/.env` ako `GITHUB_TOKEN`,
+  nikdy do repozitára ani do chatu. Brumais ho odovzdá MCP serveru
+  cez prostredie procesu.
+
+## AndCode
+
+1. V Termuxe nastav lokálne token: `export MCP_TOKEN=...` (vymysli si vlastný,
+   nikam ho neposielaj) a spusti `python3 ~/Brumais-AI/mcp/server.py --http`
+2. V AndCode pridaj MCP server ako remote/HTTP:
+   URL `http://127.0.0.1:8766/mcp`, hlavička `Authorization: Bearer <tvoj token>`
+3. Agent v AndCode potom vidí tie isté nástroje ako Brumais.

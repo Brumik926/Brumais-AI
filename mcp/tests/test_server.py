@@ -100,3 +100,32 @@ class ShellTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GitHubImageTest(unittest.TestCase):
+    def test_github_write_needs_confirm(self):
+        is_error, _ = call("github_write", {"action": "create_issue",
+                                            "repo": "a/b", "title": "x"})
+        self.assertTrue(is_error)
+
+    def test_github_read_mocked(self):
+        import server as srv
+        original = srv._github_request
+        srv._github_request = lambda m, p, b=None: [
+            {"full_name": "Brumik926/Brumais-AI", "private": True}]
+        try:
+            _, text = call("github_read", {"action": "repos"})
+            self.assertIn("Brumais-AI", text)
+        finally:
+            srv._github_request = original
+
+    def test_image_read(self):
+        import base64 as b64
+        png = b64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+        Path(server.WORKSPACE, "x.png").write_bytes(png)
+        resp = server.handle_message({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "image_read", "arguments": {"path": "x.png"}}})
+        kinds = [c["type"] for c in resp["result"]["content"]]
+        self.assertEqual(kinds, ["text", "image"])

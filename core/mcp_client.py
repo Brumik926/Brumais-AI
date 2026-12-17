@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SERVER_PATH = REPO_ROOT / "mcp" / "server.py"
 
-READ_ONLY_TOOLS = {"fs_list", "fs_read", "fs_search", "git", "system_info"}
-CONFIRM_TOOLS = {"fs_write", "fs_edit", "shell_run"}
+READ_ONLY_TOOLS = {"fs_list", "fs_read", "fs_search", "git", "system_info", "github_read"}
+CONFIRM_TOOLS = {"fs_write", "fs_edit", "shell_run", "github_write"}
 
 
 class MCPError(Exception):
@@ -90,6 +90,8 @@ class MCPClient:
             )
         if name not in READ_ONLY_TOOLS | CONFIRM_TOOLS:
             raise MCPError(f"Nástroj {name} nie je sprístupnený.")
+        if confirmed and name == "github_write":
+            arguments = dict(arguments or {}, confirm=True)
         with self._lock:
             try:
                 self._start()

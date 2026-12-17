@@ -21,6 +21,10 @@ Bezpečnosť:
 """
 
 import argparse
+import base64
+import mimetypes
+import urllib.error
+import urllib.request
 import fnmatch
 import json
 import os
@@ -32,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SERVER_NAME = "brumik-mcp"
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = "0.2.0"
 PROTOCOL_VERSION = "2025-03-26"
 
 WORKSPACE = Path(os.environ.get("MCP_WORKSPACE", str(Path.home()))).expanduser().resolve()
@@ -238,6 +242,134 @@ def tool_system_info(args):
     }, ensure_ascii=False, indent=2)
 
 
+# ---------------------------------------------------------------- GitHub
+
+def _github_request(method, path, body=None):
+    token = os.environ.get("MCP_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN", "")
+    if not token:
+        raise ToolError(
+            "Chýba GitHub token. Nastav GITHUB_TOKEN len lokálne "
+            "v config/.env, nikdy do repozitára ani do chatu."
+        )
+    req = urllib.request.Request(
+        "https://api.github.com" + path, method=method,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "User-Agent": "brumik-mcp",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:300]
+        raise ToolError(f"GitHub API {e.code}: {detail}")
+    except urllib.error.URLError as e:
+        raise ToolError(f"GitHub nedostupný: {e.reason}")
+
+
+def _repo(args):
+    repo = args.get("repo", "")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo or ""):
+        raise ToolError("repo musí byť vo formáte vlastník/názov.")
+    return repo
+
+
+def tool_github_read(args):
+    action = args["action"]
+    if action == "repos":
+        data = _github_request("GET", "/user/repos?per_page=50&sort=updated")
+        return "\n".join(
+            f"{r['full_name']} ({'private' if r['private'] else 'public'})"
+            for r in data) or "(žiadne repozitáre)"
+    repo = _repo(args)
+    if action == "files":
+        path = (args.get("path") or "").strip("/")
+        data = _github_request("GET", f"/repos/{repo}/contents/{path}")
+        if isinstance(data, dict):
+            return f"{data['name']} ({data.get('size', 0)} B) — použi action=read"
+        return "\n".join(
+            f"[{'dir' if i['type'] == 'dir' else 'file'}] {i['name']}"
+            for i in data)
+    if action == "read":
+        path = (args.get("path") or "").strip("/")
+        data = _github_request("GET", f"/repos/{repo}/contents/{path}")
+        if data.get("encoding") != "base64":
+            raise ToolError("Súbor sa nedá prečítať ako text.")
+        return truncate(base64.b64decode(data["content"]).decode("utf-8", "replace"),
+                        MAX_READ)
+    if action == "commits":
+        data = _github_request("GET", f"/repos/{repo}/commits?per_page=15")
+        return "\n".join(
+            f"{c['sha'][:7]} {c['commit']['message'].splitlines()[0]}"
+            for c in data)
+    if action == "issues":
+        data = _github_request("GET", f"/repos/{repo}/issues?state=open&per_page=20")
+        return "\n".join(f"#{i['number']} {i['title']}" for i in data) or "(žiadne otvorené issues)"
+    if action == "prs":
+        data = _github_request("GET", f"/repos/{repo}/pulls?state=open&per_page=20")
+        return "\n".join(
+            f"#{i['number']} {i['title']} ({i['head']['ref']} -> {i['base']['ref']})"
+            for i in data) or "(žiadne otvorené PR)"
+    if action == "actions":
+        data = _github_request("GET", f"/repos/{repo}/actions/runs?per_page=10")
+        return "\n".join(
+            f"#{r['run_number']} {r['name']}: {r['status']}"
+            f"{'/' + r['conclusion'] if r.get('conclusion') else ''} {r['html_url']}"
+            for r in data.get("workflow_runs", [])) or "(žiadne behy)"
+    raise ToolError(f"Nepovolená github_read akcia: {action}")
+
+
+def tool_github_write(args):
+    if not args.get("confirm"):
+        raise ToolError("Zápis na GitHub vyžaduje confirm=true po potvrdení používateľom.")
+    action = args["action"]
+    repo = _repo(args)
+    if action == "create_issue":
+        data = _github_request("POST", f"/repos/{repo}/issues",
+                               {"title": args["title"], "body": args.get("body", "")})
+        return f"Issue #{data['number']} vytvorené: {data['html_url']}"
+    if action == "comment_issue":
+        data = _github_request(
+            "POST", f"/repos/{repo}/issues/{int(args['number'])}/comments",
+            {"body": args["body"]})
+        return f"Komentár pridaný: {data['html_url']}"
+    if action == "create_pr":
+        data = _github_request("POST", f"/repos/{repo}/pulls", {
+            "title": args["title"], "body": args.get("body", ""),
+            "head": args["head"], "base": args.get("base", "main")})
+        return f"PR #{data['number']} vytvorené: {data['html_url']}"
+    raise ToolError(f"Nepovolená github_write akcia: {action}")
+
+
+# ---------------------------------------------------------------- obrázky
+
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+               ".gif": "image/gif", ".webp": "image/webp"}
+
+
+def tool_image_read(args):
+    """Vráti obrázok ako MCP image content pre model, ktorý vidí."""
+    p = resolve_path(args["path"])
+    check_not_secret(p)
+    mime = IMAGE_TYPES.get(p.suffix.lower()) or mimetypes.guess_type(p.name)[0]
+    if not mime or not mime.startswith("image/"):
+        raise ToolError(f"Nie je podporovaný obrázok: {p.name}")
+    if not p.is_file():
+        raise ToolError(f"Súbor neexistuje: {p}")
+    data = p.read_bytes()
+    if len(data) > 5_000_000:
+        raise ToolError("Obrázok je väčší než 5 MB, najprv ho zmenši.")
+    return {"content": [
+        {"type": "text", "text": f"{p.name} ({len(data)} B, {mime})"},
+        {"type": "image", "data": base64.b64encode(data).decode(),
+         "mimeType": mime},
+    ]}
+
+
 TOOLS = [
     {
         "name": "fs_list",
@@ -302,6 +434,33 @@ TOOLS = [
         "inputSchema": {"type": "object", "properties": {}},
         "handler": tool_system_info,
     },
+    {
+        "name": "github_read",
+        "description": "GitHub len na čítanie: repos, files, read, commits, issues, prs, actions.",
+        "inputSchema": {"type": "object", "required": ["action"], "properties": {
+            "action": {"type": "string", "enum": ["repos", "files", "read", "commits", "issues", "prs", "actions"]},
+            "repo": {"type": "string", "description": "vlastník/názov"},
+            "path": {"type": "string"}}},
+        "handler": tool_github_read,
+    },
+    {
+        "name": "github_write",
+        "description": "Zápis na GitHub: create_issue, comment_issue, create_pr. Vyžaduje confirm=true.",
+        "inputSchema": {"type": "object", "required": ["action", "repo"], "properties": {
+            "action": {"type": "string", "enum": ["create_issue", "comment_issue", "create_pr"]},
+            "repo": {"type": "string"}, "title": {"type": "string"},
+            "body": {"type": "string"}, "number": {"type": "integer"},
+            "head": {"type": "string"}, "base": {"type": "string"},
+            "confirm": {"type": "boolean"}}},
+        "handler": tool_github_write,
+    },
+    {
+        "name": "image_read",
+        "description": "Načíta obrázok (png/jpg/gif/webp do 5 MB) pre model, ktorý vidí obrázky.",
+        "inputSchema": {"type": "object", "required": ["path"], "properties": {
+            "path": {"type": "string"}}},
+        "handler": tool_image_read,
+    },
 ]
 TOOL_MAP = {t["name"]: t for t in TOOLS}
 
@@ -341,8 +500,10 @@ def handle_message(msg):
         if tool is None:
             return error(-32602, f"Neznámy nástroj: {name}")
         try:
-            text = tool["handler"](params.get("arguments") or {})
-            return result({"content": [{"type": "text", "text": text}], "isError": False})
+            output = tool["handler"](params.get("arguments") or {})
+            if isinstance(output, dict) and "content" in output:
+                return result({"content": output["content"], "isError": False})
+            return result({"content": [{"type": "text", "text": output}], "isError": False})
         except ToolError as e:
             return result({"content": [{"type": "text", "text": str(e)}], "isError": True})
         except Exception as e:  # chyba nástroja nesmie zhodiť server
