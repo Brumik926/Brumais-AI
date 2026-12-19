@@ -317,6 +317,9 @@ def main():
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    # httpx/httpcore na INFO vypisujú celé Telegram URL vrátane tokenu.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     missing = validate_config()
     if missing:
         raise RuntimeError(
