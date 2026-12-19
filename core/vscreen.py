@@ -72,7 +72,12 @@ def _format_result(payload):
             parsed = json.loads(stripped)
         except ValueError:
             parsed = None
-        if isinstance(parsed, dict) and isinstance(parsed.get("data"), dict):
+        if (
+            isinstance(parsed, dict)
+            and isinstance(parsed.get("data"), dict)
+            and "ready" in parsed["data"]
+            and "connection" in parsed["data"]
+        ):
             data = parsed["data"]
             lines = [
                 f"Agent-VScreen: {'READY' if data.get('ready') else 'NOT READY'}",
@@ -84,6 +89,23 @@ def _format_result(payload):
             ]
             if data.get("screen"):
                 lines.append(f"Virtuálna obrazovka: {data['screen']}")
+            return "\n".join(lines)
+        if (
+            isinstance(parsed, dict)
+            and isinstance(parsed.get("data"), dict)
+            and isinstance(parsed["data"].get("apps"), list)
+        ):
+            apps = parsed["data"]["apps"]
+            if not apps:
+                return "Nenašli sa žiadne aplikácie."
+            lines = [f"Nájdené aplikácie ({len(apps)}):"]
+            for app in apps[:50]:
+                if isinstance(app, dict):
+                    name = app.get("name") or "Bez názvu"
+                    package = app.get("package") or "neznámy balík"
+                    lines.append(f"- {name} ({package})")
+            if len(apps) > 50:
+                lines.append(f"… a ďalších {len(apps) - 50}")
             return "\n".join(lines)
         return stripped[:MAX_RESPONSE_CHARS]
     # Štruktúrovaná odpoveď bez textu: ukáž iba bezpečné stavové polia,

@@ -75,6 +75,26 @@ class VScreenTests(unittest.TestCase):
         self.assertNotIn("100.0.0.1", result)
         self.assertNotIn("private.example", result)
 
+    def test_apps_json_is_formatted_as_list(self):
+        payload = {
+            "ok": True,
+            "text": json.dumps({
+                "ok": True,
+                "data": {"apps": [
+                    {"name": "Nastavenia", "package": "com.android.settings"}
+                ]},
+            }),
+        }
+        with patch(
+            "core.vscreen.urlopen",
+            return_value=FakeResponse(json.dumps(payload).encode()),
+        ):
+            result = vscreen.apps("Settings")
+        self.assertEqual(
+            result,
+            "Nájdené aplikácie (1):\n- Nastavenia (com.android.settings)",
+        )
+
     def test_apps_keyword_is_one_argument_not_shell_text(self):
         payload = {"ok": True, "text": "Settings"}
         with patch(
