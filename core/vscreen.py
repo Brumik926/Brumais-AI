@@ -65,7 +65,27 @@ def _format_result(payload):
         raise VScreenError("Agent-VScreen vrátil neplatnú odpoveď.")
     text = payload.get("text")
     if isinstance(text, str) and text.strip():
-        return text.strip()[:MAX_RESPONSE_CHARS]
+        stripped = text.strip()
+        # Status vracia JSON ako text. Do Telegramu/Gemini patrí iba
+        # krátky súhrn, nie interné diagnostické a sieťové údaje.
+        try:
+            parsed = json.loads(stripped)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict) and isinstance(parsed.get("data"), dict):
+            data = parsed["data"]
+            lines = [
+                f"Agent-VScreen: {'READY' if data.get('ready') else 'NOT READY'}",
+                f"Verzia: {data.get('app_version') or 'neznáma'}",
+                f"Pripojenie: {data.get('connection') or 'neznáme'}",
+                f"Oprávnenie: {data.get('privilege') or 'neznáme'}",
+                "Prístupnosť: "
+                + ("pripojená" if data.get("accessibility_connected") else "nepripojená"),
+            ]
+            if data.get("screen"):
+                lines.append(f"Virtuálna obrazovka: {data['screen']}")
+            return "\n".join(lines)
+        return stripped[:MAX_RESPONSE_CHARS]
     # Štruktúrovaná odpoveď bez textu: ukáž iba bezpečné stavové polia,
     # nie celý payload, ktorý môže obsahovať obsah obrazovky.
     safe = {

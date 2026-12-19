@@ -50,6 +50,31 @@ class VScreenTests(unittest.TestCase):
         self.assertEqual(body["session"], "brumais")
         self.assertEqual(request.headers["Authorization"], "Bearer test-token")
 
+    def test_status_json_is_summarised_without_network_details(self):
+        payload = {
+            "ok": True,
+            "text": json.dumps({
+                "ok": True,
+                "data": {
+                    "ready": True,
+                    "app_version": "2.0.5",
+                    "connection": "READY",
+                    "privilege": "READY",
+                    "accessibility_connected": True,
+                    "screen": "1080x2392@450dpi",
+                    "remote": {"ip": "100.0.0.1", "dns_name": "private.example"},
+                },
+            }),
+        }
+        with patch(
+            "core.vscreen.urlopen",
+            return_value=FakeResponse(json.dumps(payload).encode()),
+        ):
+            result = vscreen.status()
+        self.assertIn("Agent-VScreen: READY", result)
+        self.assertNotIn("100.0.0.1", result)
+        self.assertNotIn("private.example", result)
+
     def test_apps_keyword_is_one_argument_not_shell_text(self):
         payload = {"ok": True, "text": "Settings"}
         with patch(
