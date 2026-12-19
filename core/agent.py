@@ -245,6 +245,7 @@ def run_agent(user_id, message, max_steps=MAX_STEPS):
     except Exception:
         logger.warning("Vyhľadávanie v histórii zlyhalo.", exc_info=True)
 
+    seen_tool_calls = set()
     try:
         for _step in range(max_steps + 1):
             response = call_gemini(
@@ -255,6 +256,19 @@ def run_agent(user_id, message, max_steps=MAX_STEPS):
                 answer = response.strip()
                 break
             name, arguments = tool_call
+            call_key = json.dumps(
+                [name, arguments], ensure_ascii=False, sort_keys=True
+            )
+            if call_key in seen_tool_calls:
+                # Model niekedy zopakuje rovnaké volanie aj po výsledku.
+                # Používateľovi nikdy neposielame interný tool JSON.
+                answer = (
+                    observations[-1][:3000]
+                    if observations
+                    else "Nástroj som už zavolal, ale nedostal som použiteľný výsledok."
+                )
+                break
+            seen_tool_calls.add(call_key)
             logger.info("Agent volá nástroj %s", name)
             if name in REQUIRES_CONFIRMATION and name != "calendar_create":
                 # Zápisová akcia sa nespustí hneď: uloží sa na
@@ -309,12 +323,24 @@ def run_agent(user_id, message, max_steps=MAX_STEPS):
                 + "\n\nUž nevolaj žiadny nástroj. Na základe pozorovaní "
                 "daj finálnu odpoveď po slovensky."
             ).strip()
+            if parse_tool_call(answer) is not None:
+                answer = (
+                    observations[-1][:3000]
+                    if observations
+                    else "Nepodarilo sa získať použiteľnú odpoveď z nástroja."
+                )
     except GeminiError:
         logger.warning("Agent loop zlyhal, skúšam priamu odpoveď.", exc_info=True)
         answer = _direct_answer(user_id, message)
 
     if not answer:
         answer = _direct_answer(user_id, message)
+    if parse_tool_call(answer) is not None:
+        answer = (
+            observations[-1][:3000]
+            if observations
+            else "Nepodarilo sa získať použiteľnú odpoveď z nástroja."
+        )
 
     save_exchange(user_id, message, answer)
     return answer
