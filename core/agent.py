@@ -103,7 +103,10 @@ def build_agent_prompt(user_id, message, observations=None, relevant=None):
         "Nedávaj najavo, že máš prístup k telefónu, "
         "ak taký prístup v skutočnosti nemáš.\n"
         "\nMáš k dispozícii nástroje na čítanie GitHubu, kalendára a "
-        "súborov v telefóne (fs_list, fs_read, fs_search, git). Použi ich, "
+        "súborov v telefóne (fs_list, fs_read, fs_search, git) a "
+        "bezpečné Agent-VScreen nástroje vscreen_status, vscreen_apps "
+        "a vscreen_open_settings. VScreen v tejto fáze nevie písať, "
+        "odosielať, mazať ani nakupovať; netvrď opak. Použi nástroje, "
         "keď potrebuješ aktuálne údaje z repozitára (stav, súbory, "
         "commity, analýzu kódu). Inak odpovedz priamo.\n"
         "\nNástroje:\n" + _tools_description() + "\n"
@@ -194,6 +197,17 @@ def run_agent(user_id, message, max_steps=MAX_STEPS):
             answer = "OK, akciu som nevykonal."
             save_exchange(user_id, message, answer)
             return answer
+        # Iná odpoveď čakajúcu akciu nezmaže ani nenahradí novou.
+        # Potvrdenie patrí presne tejto akcii; používateľ musí najprv
+        # rozhodnúť o nej.
+        answer = (
+            "Stále čaká táto akcia:\n"
+            + describe_action(pending_action["name"], pending_action["arguments"])
+            + "\n\nOdpovedz „áno“ na vykonanie alebo „nie“ na zrušenie. "
+            "Novú úlohu začnem až potom."
+        )
+        save_exchange(user_id, message, answer)
+        return answer
 
     # Čakajúce potvrdenie vytvorenia udalosti: používateľ odpovedal
     # na otázku z predchádzajúceho behu. Vybaví sa bez volania Gemini.

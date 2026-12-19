@@ -22,6 +22,8 @@ from core.github_api import (
 )
 from core.config import GITHUB_REPOSITORY, GITHUB_BRANCH
 from core.mcp_client import MCPError, call_mcp_tool
+from core import vscreen
+from core.vscreen import VScreenError
 
 logger = logging.getLogger(__name__)
 
@@ -193,6 +195,22 @@ TOOLS = [
             "base": {"type": "string"}}, "required": ["action", "repo"]},
         "requires_confirmation": True,
     },
+    {
+        "name": "vscreen_status",
+        "description": "Stav Agent-VScreen na tomto telefóne. Len čítanie, nič neovláda.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "vscreen_apps",
+        "description": "Zoznam nainštalovaných aplikácií cez Agent-VScreen. Len čítanie; keyword je nepovinný filter.",
+        "parameters": {"type": "object", "properties": {
+            "keyword": {"type": "string"}}},
+    },
+    {
+        "name": "vscreen_open_settings",
+        "description": "Otvorí Android Nastavenia na virtuálnej obrazovke Agent-VScreen a overí výsledok. Nič v Nastaveniach nemení.",
+        "parameters": {"type": "object", "properties": {}},
+    },
 ]# Nástroje, ktoré agent nesmie spustiť bez potvrdenia používateľa.
 REQUIRES_CONFIRMATION = {
     tool["name"] for tool in TOOLS if tool.get("requires_confirmation")
@@ -334,7 +352,13 @@ def run_tool(name, arguments=None, confirmed=False):
                       "fs_write", "fs_edit", "shell_run",
                       "github_read", "github_write"):
             result = call_mcp_tool(name, arguments, confirmed=confirmed)
-    except (GitHubAPIError, CalendarError, MCPError, ValueError) as error:
+        elif name == "vscreen_status":
+            result = vscreen.status()
+        elif name == "vscreen_apps":
+            result = vscreen.apps(arguments.get("keyword", ""))
+        elif name == "vscreen_open_settings":
+            result = vscreen.open_settings()
+    except (GitHubAPIError, CalendarError, MCPError, VScreenError, ValueError) as error:
         logger.warning("Nástroj %s zlyhal: %s", name, error)
         return f"Chyba nástroja {name}: {error}"
 

@@ -23,6 +23,9 @@ nástroje na čítanie z GitHubu a až potom odpovedať.
   vytvorenie vždy najprv potvrdí
 - Guardian: verziovanie súborov projektu s SHA256 manifestom
   (`tools/brumais.py version`), diagnostika (`tools/brumais.py check`)
+- Agent-VScreen (prvá fáza): lokálny stav, zoznam aplikácií a otvorenie
+  Android Nastavení na virtuálnej obrazovke s overením výsledku.
+  Bez všeobecného ovládania, písania, odosielania, mazania a nákupov
 
 ## Spustenie na Termuxe (Android)
 
@@ -46,6 +49,8 @@ python bot.py
 | `GITHUB_TOKEN` | GitHub token, stačí `Contents: Read-only` |
 | `GITHUB_REPOSITORY` | Repo na čítanie, napr. `Brumik926/Brumais-AI` |
 | `GITHUB_BRANCH` | Vetva, predvolene `main` |
+| `VSCREEN_URL` | Lokálna adresa Agent-VScreen, predvolene `http://127.0.0.1:18765` |
+| `VSCREEN_TOKEN` | Token agenta Brumais z Agent-VScreen; iba lokálne v `config/.env` |
 
 `config/.env` je v `.gitignore` a nikdy nepatrí na GitHub.
 Vzor je v `config/.env.example`.

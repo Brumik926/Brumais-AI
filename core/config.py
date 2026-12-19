@@ -11,6 +11,8 @@ OWNER_ID = os.getenv("OWNER_ID", "")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 GITHUB_REPOSITORY = os.getenv("GITHUB_REPOSITORY", "Brumik926/Brumais-AI")
 GITHUB_BRANCH = os.getenv("GITHUB_BRANCH", "main")
+VSCREEN_URL = os.getenv("VSCREEN_URL", "http://127.0.0.1:18765")
+VSCREEN_TOKEN = os.getenv("VSCREEN_TOKEN", "")
 
 def validate():
     missing = []
