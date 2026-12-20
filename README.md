@@ -127,6 +127,15 @@ Klient je v `core/calendar.py` — čisté `requests`, bez
    prehliadač presmeroval (`http://127.0.0.1:PORT/?code=...`).
 7. Overenie: `python bot.py` a v Telegrame `/kalendar`.
 
+### Zdieľaný kalendár
+
+Predvolene Brumais používa `primary` — primárny kalendár
+prihláseného účtu. Ak má čítať a vytvárať udalosti v kalendári
+iného účtu, vlastník ho musí prihlásenému účtu zdieľať
+s oprávnením vykonávať zmeny v udalostiach a do `config/.env`
+treba pridať `GOOGLE_CALENDAR_ID=e-mail-vlastníka`. Po zmene
+`config/.env` bota reštartuj.
+
 ### Bezpečnosť
 
 - `config/google_oauth.json` aj `config/calendar_token.json`

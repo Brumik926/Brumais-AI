@@ -67,6 +67,8 @@ class CalendarApiTests(unittest.TestCase):
         cal.TOKEN_PATH = pathlib.Path(self._tmp.name) / "calendar_token.json"
         self._orig_env = cal.os.environ.get("GOOGLE_CALENDAR_ACCESS_TOKEN")
         cal.os.environ["GOOGLE_CALENDAR_ACCESS_TOKEN"] = "test-access-token"
+        self._orig_calendar_id = cal.os.environ.get("GOOGLE_CALENDAR_ID")
+        cal.os.environ.pop("GOOGLE_CALENDAR_ID", None)
 
     def tearDown(self):
         cal.TOKEN_PATH = self._orig_token_path
@@ -74,6 +76,10 @@ class CalendarApiTests(unittest.TestCase):
             cal.os.environ.pop("GOOGLE_CALENDAR_ACCESS_TOKEN", None)
         else:
             cal.os.environ["GOOGLE_CALENDAR_ACCESS_TOKEN"] = self._orig_env
+        if self._orig_calendar_id is None:
+            cal.os.environ.pop("GOOGLE_CALENDAR_ID", None)
+        else:
+            cal.os.environ["GOOGLE_CALENDAR_ID"] = self._orig_calendar_id
         self._tmp.cleanup()
 
     def test_list_events_calls_api_with_time_range(self):
@@ -157,10 +163,30 @@ class CalendarApiTests(unittest.TestCase):
                 "Porada", "2026-12-15 10:00", "2026-12-15 11:00", "týždenná"
             )
         self.assertEqual(event["title"], "Porada")
+        url = request.call_args[0][1]
+        self.assertIn("/calendars/primary/events", url)
         body = request.call_args[1]["json"]
         self.assertEqual(body["summary"], "Porada")
         self.assertEqual(body["description"], "týždenná")
         self.assertEqual(body["start"]["timeZone"], "Europe/Bratislava")
+
+    def test_shared_calendar_id_used_for_read_and_create(self):
+        # Zdieľaný kalendár: prihlásený je iný účet než vlastník,
+        # GOOGLE_CALENDAR_ID je e-mail vlastníka (URL-zakódovaný).
+        cal.os.environ["GOOGLE_CALENDAR_ID"] = "lizaktomas926@gmail.com"
+        with patch.object(cal.requests, "request") as request:
+            request.return_value = _FakeResponse(200, {"items": [_event_item()]})
+            events = cal.list_events_for_day("2026-12-15")
+            read_url = request.call_args[0][1]
+            request.return_value = _FakeResponse(200, _event_item("Porada"))
+            cal.create_event(
+                "Porada", "2026-12-15 10:00", "2026-12-15 11:00"
+            )
+            create_url = request.call_args[0][1]
+        self.assertEqual(len(events), 1)
+        expected = "/calendars/lizaktomas926%40gmail.com/events"
+        self.assertIn(expected, read_url)
+        self.assertIn(expected, create_url)
 
     def test_missing_token_raises_not_connected(self):
         cal.os.environ.pop("GOOGLE_CALENDAR_ACCESS_TOKEN", None)

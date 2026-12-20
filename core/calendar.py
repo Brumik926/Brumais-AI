@@ -19,8 +19,13 @@ do logu ani do chybových správ.
 
 Časová zóna je vždy ``Europe/Bratislava``. Dátum sa zadáva
 ako ``YYYY-MM-DD``, čas ako ``YYYY-MM-DD HH:MM`` (alebo ISO
-s ``T``). Udalosti sa vytvárajú len do primárneho kalendára
-majiteľa a používa ho len Telegram bot.
+s ``T``). Udalosti sa čítajú a vytvárajú v kalendári podľa
+premennej prostredia ``GOOGLE_CALENDAR_ID``. Ak nie je
+nastavená (alebo je prázdna), použije sa ``primary`` —
+primárny kalendár prihláseného účtu. Pre zdieľaný kalendár
+nastav ``GOOGLE_CALENDAR_ID`` na e-mail jeho vlastníka;
+prihlásený účet musí mať k nemu oprávnenie vykonávať zmeny
+v udalostiach. Kalendár používa len Telegram bot.
 """
 
 import json
@@ -30,6 +35,7 @@ import sqlite3
 import unicodedata
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import requests
@@ -48,6 +54,20 @@ PENDING_TTL_SECONDS = 600  # čakajúce potvrdenie vytvorenia platí 10 minút
 
 ROOT = Path(__file__).resolve().parent.parent
 TOKEN_PATH = ROOT / "config" / "calendar_token.json"
+
+
+def _calendar_id():
+    """ID kalendára z ``GOOGLE_CALENDAR_ID``, predvolene ``primary``.
+
+    Číta sa pri každom volaní (nie pri importe), lebo ``config/.env``
+    načítava ``core.config`` až po importe tohto modulu v ``bot.py``.
+    """
+    return os.getenv("GOOGLE_CALENDAR_ID", "").strip() or "primary"
+
+
+def _events_path():
+    """Cesta k udalostiam nastaveného kalendára (ID URL-zakódované)."""
+    return f"/calendars/{quote(_calendar_id(), safe='')}/events"
 
 
 class CalendarError(RuntimeError):
@@ -347,7 +367,7 @@ def list_events(start, end, max_results=20):
     limit = max(1, min(int(max_results), MAX_RESULTS))
     data = _request(
         "GET",
-        "/calendars/primary/events",
+        _events_path(),
         params={
             "timeMin": start.astimezone(TZ).isoformat(),
             "timeMax": end.astimezone(TZ).isoformat(),
@@ -408,7 +428,9 @@ def today_events():
 
 
 def create_event(title, start, end, description=""):
-    """Vytvorí udalosť v primárnom kalendári a vráti ju.
+    """Vytvorí udalosť v nastavenom kalendári a vráti ju.
+
+    Kalendár určuje ``GOOGLE_CALENDAR_ID`` (predvolene ``primary``).
 
     :param start, end: text ``YYYY-MM-DD HH:MM`` alebo datetime
     :raises ValueError: pri neplatnom názve alebo časoch
@@ -421,7 +443,7 @@ def create_event(title, start, end, description=""):
         "start": {"dateTime": start_dt.isoformat(), "timeZone": "Europe/Bratislava"},
         "end": {"dateTime": end_dt.isoformat(), "timeZone": "Europe/Bratislava"},
     }
-    data = _request("POST", "/calendars/primary/events", json_body=body)
+    data = _request("POST", _events_path(), json_body=body)
     return format_event(data)
 
 
