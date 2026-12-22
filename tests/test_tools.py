@@ -5,21 +5,29 @@ from core import tools
 
 
 class ToolsTests(unittest.TestCase):
-    def test_list_tools_has_seven_tools(self):
+    def test_list_tools_names(self):
         names = {tool["name"] for tool in tools.list_tools()}
         self.assertEqual(
             names,
             {
                 "github_status", "github_files", "github_log", "github_analyze",
                 "calendar_today", "calendar_list", "calendar_create",
+                "tasks_list", "tasks_create",
+                "fs_list", "fs_read", "fs_search", "git",
+                "fs_write", "fs_edit", "shell_run",
+                "github_read", "github_write",
+                "vscreen_status", "vscreen_apps", "vscreen_open_settings",
             },
         )
-        # Len calendar_create je zápis a vyžaduje potvrdenie.
+        # Zápisové nástroje vyžadujú potvrdenie používateľa.
         confirmed = {
             tool["name"] for tool in tools.list_tools()
             if tool.get("requires_confirmation")
         }
-        self.assertEqual(confirmed, {"calendar_create"})
+        self.assertEqual(confirmed, {
+            "calendar_create", "tasks_create",
+            "fs_write", "fs_edit", "shell_run", "github_write",
+        })
         for tool in tools.list_tools():
             self.assertIn("description", tool)
             self.assertIn("parameters", tool)

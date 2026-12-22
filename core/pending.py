@@ -107,6 +107,13 @@ def describe_action(name, arguments):
             f"nahradiť: {_short(arguments.get('old_text'), 200)}\n"
             f"za: {_short(arguments.get('new_text'), 200)}"
         )
+    if name == "tasks_create":
+        text = f"Vytvoriť úlohu „{arguments.get('title')}“"
+        if arguments.get("due"):
+            text += f" s termínom {arguments['due']}"
+        if arguments.get("notes"):
+            text += f"\nPoznámka: {_short(arguments['notes'], 300)}"
+        return text
     if name == "github_write":
         return (
             f"GitHub zápis {arguments.get('action')} v {arguments.get('repo')}:\n"

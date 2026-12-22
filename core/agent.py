@@ -102,7 +102,8 @@ def build_agent_prompt(user_id, message, observations=None, relevant=None):
         "Buď užitočný, presný a priateľský. "
         "Nedávaj najavo, že máš prístup k telefónu, "
         "ak taký prístup v skutočnosti nemáš.\n"
-        "\nMáš k dispozícii nástroje na čítanie GitHubu, kalendára a "
+        "\nMáš k dispozícii nástroje na čítanie GitHubu, kalendára, "
+        "úloh z Google Tasks (tasks_list, tasks_create len po potvrdení) a "
         "súborov v telefóne (fs_list, fs_read, fs_search, git) a "
         "bezpečné Agent-VScreen nástroje vscreen_status, vscreen_apps "
         "a vscreen_open_settings. VScreen v tejto fáze nevie písať, "
@@ -271,6 +272,21 @@ def run_agent(user_id, message, max_steps=MAX_STEPS):
             seen_tool_calls.add(call_key)
             logger.info("Agent volá nástroj %s", name)
             if name in REQUIRES_CONFIRMATION and name != "calendar_create":
+                if name == "tasks_create":
+                    # Over úlohu skôr, než sa uloží na potvrdenie,
+                    # aby používateľ nepotvrdzoval neplatné znenie.
+                    from core.tasks import validate_task
+                    try:
+                        validate_task(
+                            arguments.get("title", ""),
+                            arguments.get("notes", "") or "",
+                            arguments.get("due", "") or "",
+                        )
+                    except ValueError as error:
+                        observations.append(
+                            f"Neplatné volanie nástroja {name}: {error}"
+                        )
+                        continue
                 # Zápisová akcia sa nespustí hneď: uloží sa na
                 # potvrdenie a používateľ vidí presne, čo sa vykoná.
                 save_pending_action(user_id, name, arguments)

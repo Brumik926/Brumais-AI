@@ -22,6 +22,8 @@ from core.github_api import (
 )
 from core.config import GITHUB_REPOSITORY, GITHUB_BRANCH
 from core.mcp_client import MCPError, call_mcp_tool
+from core import tasks as tasks_client
+from core.tasks import TasksError
 from core import vscreen
 from core.vscreen import VScreenError
 
@@ -122,6 +124,29 @@ TOOLS = [
                 },
             },
             "required": ["title", "start", "end"],
+        },
+        "requires_confirmation": True,
+    },
+    {
+        "name": "tasks_list",
+        "description": "Nedokončené úlohy z Google Tasks (všetky zoznamy).",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "tasks_create",
+        "description": (
+            "Vytvorí úlohu v Google Tasks. VŽDY vyžaduje potvrdenie "
+            "používateľa — agent ju nikdy neuloží hneď, najprv ukáže "
+            "presné znenie a čaká na „áno“."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Názov úlohy."},
+                "notes": {"type": "string", "description": "Poznámka (nepovinná)."},
+                "due": {"type": "string", "description": "Termín YYYY-MM-DD (nepovinný)."},
+            },
+            "required": ["title"],
         },
         "requires_confirmation": True,
     },
@@ -295,6 +320,12 @@ def run_tool(name, arguments=None, confirmed=False):
         # Validácia časov tu, aby agent dostal chybu skôr, než sa
         # čokoľvek uloží na potvrdenie.
         calendar_client.validate_event(title, start, end)
+    elif name == "tasks_create":
+        tasks_client.validate_task(
+            arguments.get("title", ""),
+            arguments.get("notes", "") or "",
+            arguments.get("due", "") or "",
+        )
     if name == "github_files":
         path = arguments.get("path", "")
         if not isinstance(path, str):
@@ -348,6 +379,19 @@ def run_tool(name, arguments=None, confirmed=False):
                 "✅ Udalosť vytvorená: "
                 f"{event['title']} ({event['start']} – {event['end']})"
             )
+        elif name == "tasks_list":
+            result = tasks_client.format_tasks_text(
+                tasks_client.list_all_tasks()
+            )
+        elif name == "tasks_create":
+            task = tasks_client.create_task(
+                arguments.get("title", ""),
+                arguments.get("notes", "") or "",
+                arguments.get("due", "") or "",
+            )
+            result = f"✅ Úloha vytvorená: {task['title']}"
+            if task["due"]:
+                result += f" (do {task['due']})"
         elif name in ("fs_list", "fs_read", "fs_search", "git",
                       "fs_write", "fs_edit", "shell_run",
                       "github_read", "github_write"):
@@ -358,7 +402,7 @@ def run_tool(name, arguments=None, confirmed=False):
             result = vscreen.apps(arguments.get("keyword", ""))
         elif name == "vscreen_open_settings":
             result = vscreen.open_settings()
-    except (GitHubAPIError, CalendarError, MCPError, VScreenError, ValueError) as error:
+    except (GitHubAPIError, CalendarError, TasksError, MCPError, VScreenError, ValueError) as error:
         logger.warning("Nástroj %s zlyhal: %s", name, error)
         return f"Chyba nástroja {name}: {error}"
 

@@ -5,6 +5,8 @@ from datetime import datetime
 from core import calendar as calendar_client
 from core.agent import run_agent
 from core.calendar import CalendarError
+from core import tasks as tasks_client
+from core.tasks import TasksError
 from core.config import (
     GEMINI_API_KEY,
     GITHUB_BRANCH,
@@ -286,6 +288,58 @@ async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(text[start_at:start_at + 3900])
 
 
+async def tasks_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Úlohy: /ulohy, /ulohy vytvor Názov | poznámka | YYYY-MM-DD."""
+    if str(update.effective_user.id) != OWNER_ID:
+        return
+    args = context.args
+    if args and args[0].lower() in ("help", "pomoc"):
+        await update.message.reply_text(
+            "✅ Brumais AI – Úlohy (Google Tasks)\n\n"
+            "/ulohy – nedokončené úlohy zo všetkých zoznamov\n"
+            "/ulohy vytvor Názov | poznámka | YYYY-MM-DD\n"
+            "(poznámka aj termín sú nepovinné)\n\n"
+            "Vytvorenie z príkazu je výslovné, agent z voľného chatu"
+            " sa najprv vždy spýta na potvrdenie."
+        )
+        return
+    if args and args[0].lower() == "vytvor":
+        parts = [part.strip() for part in " ".join(args[1:]).split("|")]
+        if not parts or not parts[0]:
+            await update.message.reply_text(
+                "Použitie: /ulohy vytvor Názov | poznámka | YYYY-MM-DD"
+                " (poznámka aj termín sú nepovinné)"
+            )
+            return
+        title = parts[0]
+        notes = parts[1] if len(parts) > 1 else ""
+        due = parts[2] if len(parts) > 2 else ""
+        await update.message.chat.send_action("typing")
+        try:
+            task = await asyncio.to_thread(
+                tasks_client.create_task, title, notes, due
+            )
+            text = f"✅ Úloha vytvorená: {task['title']}"
+            if task["due"]:
+                text += f" (do {task['due']})"
+        except (TasksError, ValueError) as error:
+            await update.message.reply_text(
+                f"Úlohu sa nepodarilo vytvoriť: {error}"
+            )
+            return
+        await update.message.reply_text(text)
+        return
+    await update.message.chat.send_action("typing")
+    try:
+        groups = await asyncio.to_thread(tasks_client.list_all_tasks)
+        text = tasks_client.format_tasks_text(groups)
+    except TasksError as error:
+        await update.message.reply_text(f"Úlohy sa nepodarilo načítať: {error}")
+        return
+    for start_at in range(0, len(text), 3900):
+        await update.message.reply_text(text[start_at:start_at + 3900])
+
+
 async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if str(user_id) != OWNER_ID:
@@ -333,6 +387,7 @@ def main():
     app.add_handler(CommandHandler("forget", forget_command))
     app.add_handler(CommandHandler("github", github_command))
     app.add_handler(CommandHandler("kalendar", calendar_command))
+    app.add_handler(CommandHandler("ulohy", tasks_command))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))
     print("BRUMAIS AI SA SPÚŠŤA...")
     app.run_polling()

@@ -50,6 +50,13 @@ class AuthUrlTests(unittest.TestCase):
         self.assertIn("response_type=code", url)
         self.assertNotIn("oob", url)
 
+    def test_scope_covers_calendar_and_tasks(self):
+        url = auth.build_auth_url(
+            "client-123", "http://127.0.0.1:8765/"
+        )
+        self.assertIn("auth%2Fcalendar", url)
+        self.assertIn("auth%2Ftasks", url)
+
     def test_no_oob_anywhere_in_source(self):
         source = pathlib.Path(auth.__file__).read_text(encoding="utf-8")
         self.assertNotIn("urn:ietf:wg:oauth:2.0:oob", source)

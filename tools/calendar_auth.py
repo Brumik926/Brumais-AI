@@ -1,4 +1,4 @@
-"""Lokálny OAuth2 sprievodca pre Google Kalendár (len na Termuxe).
+"""Lokálny OAuth2 sprievodca pre Google Kalendár a Úlohy (len na Termuxe).
 
 Použitie (z koreňa repozitára)::
 
@@ -11,7 +11,10 @@ Skript:
 2. Spustí lokálny loopback server na ``http://127.0.0.1:<port>/``
    a vypíše URL, ktorú používateľ otvorí v prehliadači, prihlási
    sa Google účtom (brumik926@gmail.com, musí byť test user)
-   a povolí prístup ku kalendáru.
+   a povolí prístup ku kalendáru aj úlohám. Úlohy patria
+   tomuto účtu — Google Tasks sa medzi účtami nedajú zdieľať
+   ako kalendár. V projekte musí byť povolené Google
+   Calendar API aj Google Tasks API.
 3. Google presmeruje prehliadač späť na loopback server
    s ``?code=...`` — skript si kód chytí sám, nič sa nekopíruje.
 4. Skript vymení kód za access + refresh token a uloží ich do
@@ -52,7 +55,10 @@ TOKEN_PATH = ROOT / "config" / "calendar_token.json"
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
-SCOPE = "https://www.googleapis.com/auth/calendar"
+SCOPE = (
+    "https://www.googleapis.com/auth/calendar "
+    "https://www.googleapis.com/auth/tasks"
+)
 # Loopback porty pre Desktop app (Google povolí akýkoľvek 127.0.0.1 port).
 LOOPBACK_PORTS = (8765, 8080, 8888, 8899, 8001, 9000)
 LOOPBACK_TIMEOUT_SECONDS = 300  # 5 minút na prihlásenie v prehliadači
@@ -148,7 +154,7 @@ def _make_handler():
             body = (
                 "<html><head><meta charset='utf-8'>"
                 "<title>Brumais AI</title></head><body>"
-                "<h1>Hotovo — kalendár je pripojený.</h1>"
+                "<h1>Hotovo — kalendár a úlohy sú pripojené.</h1>"
                 "<p>Môžeš zavrieť toto okno a vrátiť sa do Termuxu.</p>"
                 "</body></html>"
             ).encode("utf-8")
@@ -251,11 +257,11 @@ def main():
     else:
         redirect_uri = f"http://127.0.0.1:{port}/"
         url = build_auth_url(client_id, redirect_uri)
-        print("=== BRUMAIS AI — PRIPOJENIE GOOGLE KALENDÁRA ===\n")
+        print("=== BRUMAIS AI — PRIPOJENIE KALENDÁRA A ÚLOH ===\n")
         print("1. Otvor v prehliadači túto adresu:")
         print(url)
         print("\n2. Prihlás sa účtom brumik926@gmail.com")
-        print("   a povoľ prístup ku kalendáru.")
+        print("   a povoľ prístup ku kalendáru aj úlohám.")
         print("3. Prehliadač sa vráti na stránku „Hotovo“ —")
         print("   kód si skript chytí sám, nič nekopíruješ.\n")
         print("Čakám na prihlásenie (max. 5 minút)…")
@@ -297,7 +303,7 @@ def main():
     except RuntimeError as error:
         print(f"CHYBA: {error}")
         raise SystemExit(1)
-    print("\nOK: kalendár je pripojený. Token je uložený len lokálne")
+    print("\nOK: kalendár a úlohy sú pripojené. Token je uložený len lokálne")
     print(f"v {TOKEN_PATH.relative_to(ROOT)} a nikdy nepatrí na GitHub.")
     if not token_data["refresh_token"]:
         print(

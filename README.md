@@ -21,6 +21,9 @@ nástroje na čítanie z GitHubu a až potom odpovedať.
 - Kalendár Google: `/kalendar` (dnešné udalosti), `/kalendar YYYY-MM-DD`,
   `/kalendar vytvor ...` v Telegrame; agent z voľného chatu
   vytvorenie vždy najprv potvrdí
+- Úlohy Google Tasks: `/ulohy` (nedokončené úlohy),
+  `/ulohy vytvor Názov | poznámka | YYYY-MM-DD` v Telegrame;
+  agent z voľného chatu vytvorenie vždy najprv potvrdí
 - Guardian: verziovanie súborov projektu s SHA256 manifestom
   (`tools/brumais.py version`), diagnostika (`tools/brumais.py check`)
 - Agent-VScreen (prvá fáza): lokálny stav, zoznam aplikácií a otvorenie
@@ -147,3 +150,45 @@ treba pridať `GOOGLE_CALENDAR_ID=e-mail-vlastníka`. Po zmene
   OAuth client → Delete) a prihlás sa znova.
 - Alternatíva na testovanie bez OAuth: premenná prostredia
   `GOOGLE_CALENDAR_ACCESS_TOKEN` (len access token, bez obnovy).
+
+## Úlohy (Google Tasks)
+
+Brumais AI vie čítať tvoje Google Tasks a vytvárať nové úlohy,
+len cez Telegram a len pre majiteľa (`OWNER_ID`). Klient je
+v `core/tasks.py` — čisté `requests` ako kalendár, používa ten
+istý OAuth token (`config/calendar_token.json`).
+
+- Telegram: `/ulohy` (nedokončené úlohy zo všetkých zoznamov),
+  `/ulohy vytvor Názov | poznámka | YYYY-MM-DD` (poznámka aj
+  termín sú nepovinné).
+- Agent: z voľného chatu si vie úlohy pozrieť; vytvorenie
+  **vždy najprv potvrdí** presným znením („Vytvoriť úlohu …?
+  Odpovedz áno / nie.") a až po „áno" ju uloží. Čakajúce
+  potvrdenie platí 10 minút.
+
+### Ktorého účtu sú úlohy
+
+Úlohy patria účtu, ktorým sa pri autorizácii prihlásiš —
+**brumik926@gmail.com** (vlastník Personal mode projektu).
+Google Tasks sa **nedajú zdieľať** medzi účtami ako kalendár,
+takže Brumais vidí úlohy účtu brumik926, nie úlohy účtu
+lizaktomas926. Ak chceš úlohy z iného účtu, treba preň
+samostatný projekt a autorizáciu.
+
+### Nastavenie (robí to Tomáš sám)
+
+1. V [Google Cloud Console](https://console.cloud.google.com/)
+   otvor existujúci Personal mode projekt (účet
+   brumik926@gmail.com) a povoľ **Google Tasks API**
+   (APIs & Services → Library → Google Tasks API → Enable).
+   Google Calendar API už povolené je.
+2. V Termuxe v priečinku `~/Brumais-AI` spusti znova
+   prihlásenie (starý token oprávnenie na úlohy nemá):
+   ```sh
+   python3 tools/calendar_auth.py
+   ```
+   Otvor vypísanú adresu v prehliadači, prihlás sa účtom
+   **brumik926@gmail.com** a povoľ prístup ku **kalendáru
+   aj úlohám**. Heslá ani kódy nikam neposielaj.
+3. Reštartuj bota (`agent`) a v Telegrame over `/ulohy`
+   a potom aj `/kalendar`, že kalendár naďalej funguje.
